@@ -76,6 +76,50 @@ const COUNTRY_REGION: Record<string, Region> = {
   'Arabia Saudita': 'OTHER',
 };
 
+const COUNTRY_ALIASES: Record<string, string> = {
+  england: 'Inglaterra',
+  inglaterra: 'Inglaterra',
+  'premier league': 'Inglaterra',
+  spain: 'España',
+  españa: 'España',
+  'la liga': 'España',
+  italy: 'Italia',
+  italia: 'Italia',
+  'serie a': 'Italia',
+  germany: 'Alemania',
+  alemania: 'Alemania',
+  bundesliga: 'Alemania',
+  france: 'Francia',
+  francia: 'Francia',
+  'ligue 1': 'Francia',
+  portugal: 'Portugal',
+  'liga portugal': 'Portugal',
+  netherlands: 'Países Bajos',
+  'países bajos': 'Países Bajos',
+  holanda: 'Países Bajos',
+  belgium: 'Bélgica',
+  bélgica: 'Bélgica',
+  turkey: 'Turquía',
+  turquía: 'Turquía',
+  scotland: 'Escocia',
+  escocia: 'Escocia',
+  argentina: 'Argentina',
+  'liga profesional': 'Argentina',
+  brazil: 'Brasil',
+  brasil: 'Brasil',
+  brasileirao: 'Brasil',
+  chile: 'Chile',
+  'campeonato nacional': 'Chile',
+  colombia: 'Colombia',
+  mexico: 'México',
+  méxico: 'México',
+  'estados unidos y canadá': 'Estados Unidos y Canadá',
+  usa: 'Estados Unidos y Canadá',
+  mls: 'Estados Unidos y Canadá',
+  'arabia saudita': 'Arabia Saudita',
+  'saudi pro league': 'Arabia Saudita',
+};
+
 const COUNTRIES = ['', ...Object.keys(COUNTRY_REGION)];
 
 const FALLBACK_CLUBS: ClubEntry[] = [
@@ -125,13 +169,21 @@ const FALLBACK_CLUBS: ClubEntry[] = [
   { name: 'Al-Nassr', country: 'Arabia Saudita', region: 'OTHER' },
 ];
 
+function normalizeCountry(raw: string): string {
+  const clean = raw.trim();
+  if (!clean) return '';
+  return COUNTRY_ALIASES[clean.toLowerCase()] ?? clean;
+}
+
 function getRegionForCountry(country: string): Region {
-  return COUNTRY_REGION[country] ?? 'OTHER';
+  const norm = normalizeCountry(country);
+  return COUNTRY_REGION[norm] ?? 'OTHER';
 }
 
 function getCompetitionsForCareer(country: string): string[] {
-  const region = getRegionForCountry(country);
-  const domestic = country ? [`Liga de ${country}`, `Copa de ${country}`] : ['Liga Nacional', 'Copa Nacional'];
+  const norm = normalizeCountry(country);
+  const region = getRegionForCountry(norm);
+  const domestic = norm ? [`Liga de ${norm}`, `Copa de ${norm}`] : ['Liga Nacional', 'Copa Nacional'];
   if (region === 'UEFA') {
     return [
       ...domestic,
@@ -209,6 +261,70 @@ function loadPayload(): StoragePayload {
     // Ignorar storage corrupto
   }
   return { careers: [], activeCareerId: null };
+}
+
+function parseTeamsModule(mod: Record<string, unknown>): ClubEntry[] {
+  const candidates = [mod.TEAMS, mod.CLUBS, mod.default, mod.TEAMS_BY_COUNTRY, mod.CLUBS_BY_LEAGUE];
+  const parsed: ClubEntry[] = [];
+  const seen = new Set<string>();
+
+  const pushEntry = (rawName: string, rawCountry: string, rawRegion?: unknown) => {
+    const name = rawName.trim();
+    const country = normalizeCountry(rawCountry);
+    if (!name || !country) return;
+    const region: Region =
+      rawRegion === 'UEFA' || rawRegion === 'CONMEBOL' || rawRegion === 'OTHER'
+        ? rawRegion
+        : getRegionForCountry(country);
+    const key = `${country}::${name}`.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    parsed.push({ name, country, region });
+  };
+
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+
+    if (Array.isArray(candidate)) {
+      for (const item of candidate) {
+        if (item && typeof item === 'object') {
+          const obj = item as Record<string, unknown>;
+          const name = String(obj.name ?? obj.club ?? obj.team ?? '').trim();
+          const country = String(
+            obj.country ?? obj.leagueCountry ?? obj.pais ?? obj.league ?? obj.liga ?? ''
+          ).trim();
+          if (name && country) {
+            pushEntry(name, country, obj.region);
+          } else if (name && Array.isArray(obj.teams)) {
+            for (const sub of obj.teams) {
+              pushEntry(String(sub ?? ''), country, obj.region);
+            }
+          }
+        }
+      }
+    } else if (typeof candidate === 'object') {
+      for (const [groupKey, groupVal] of Object.entries(candidate as Record<string, unknown>)) {
+        if (Array.isArray(groupVal)) {
+          for (const item of groupVal) {
+            if (typeof item === 'string') {
+              pushEntry(item, groupKey);
+            } else if (item && typeof item === 'object') {
+              const obj = item as Record<string, unknown>;
+              const name = String(obj.name ?? obj.club ?? obj.team ?? '').trim();
+              const country = String(
+                obj.country ?? obj.leagueCountry ?? obj.pais ?? groupKey
+              ).trim();
+              pushEntry(name, country, obj.region);
+            }
+          }
+        }
+      }
+    }
+
+    if (parsed.length > 0) break;
+  }
+
+  return parsed;
 }
 
 function RadarChart({
@@ -408,35 +524,15 @@ export function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const catalog: ClubEntry[] = useMemo(() => {
-    const mod = teamsModule as Record<string, unknown>;
-    const rawList =
-      (Array.isArray(mod.TEAMS) && mod.TEAMS) ||
-      (Array.isArray(mod.CLUBS) && mod.CLUBS) ||
-      (Array.isArray(mod.default) && mod.default) ||
-      [];
-
-    const parsed: ClubEntry[] = [];
-    for (const item of rawList) {
-      if (item && typeof item === 'object') {
-        const obj = item as Record<string, unknown>;
-        const name = String(obj.name ?? obj.club ?? obj.team ?? '').trim();
-        const country = String(obj.country ?? obj.leagueCountry ?? '').trim();
-        if (name && country) {
-          const region: Region =
-            obj.region === 'UEFA' || obj.region === 'CONMEBOL' || obj.region === 'OTHER'
-              ? obj.region
-              : getRegionForCountry(country);
-          parsed.push({ name, country, region });
-        }
-      }
-    }
+    const parsed = parseTeamsModule(teamsModule as Record<string, unknown>);
     const base = parsed.length > 0 ? parsed : FALLBACK_CLUBS;
     return [...base].sort((a, b) => a.name.localeCompare(b.name, 'es'));
   }, []);
 
   const clubsForCreate = useMemo(() => {
-    if (!careerCountry) return catalog;
-    return catalog.filter((c) => c.country === careerCountry);
+    const norm = normalizeCountry(careerCountry);
+    if (!norm) return catalog;
+    return catalog.filter((c) => normalizeCountry(c.country) === norm);
   }, [catalog, careerCountry]);
 
   useEffect(() => {
@@ -459,7 +555,7 @@ export function App() {
 
   const opponentsForMatch = useMemo(() => {
     if (!activeCareer) return catalog;
-    const country = activeCareer.leagueCountry;
+    const country = normalizeCountry(activeCareer.leagueCountry);
     const region = getRegionForCountry(country);
     const isDomestic =
       competition.startsWith('Liga ') ||
@@ -478,7 +574,7 @@ export function App() {
 
     let pool = catalog;
     if (isDomestic && country) {
-      pool = catalog.filter((c) => c.country === country);
+      pool = catalog.filter((c) => normalizeCountry(c.country) === country);
     } else if (isContinental && country) {
       pool = catalog.filter((c) => c.region === region);
     }
@@ -500,6 +596,7 @@ export function App() {
   const handleCreateCareer = (e: React.FormEvent) => {
     e.preventDefault();
     if (!careerClub.trim()) return;
+    const normalizedCountry = normalizeCountry(careerCountry);
     const created: CareerSave = {
       id: `career-${Date.now()}`,
       name:
@@ -508,7 +605,7 @@ export function App() {
       edition: careerEdition,
       mode: careerMode,
       club: careerClub.trim(),
-      leagueCountry: careerCountry,
+      leagueCountry: normalizedCountry,
       startSeason: careerSeason.trim() || '2026/27',
       createdAt: todayISO(),
       updatedAt: todayISO(),
