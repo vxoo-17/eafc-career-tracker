@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { OpponentPicker } from './components/OpponentPicker';
-import { GAME_EDITIONS, type GameEdition } from './data/teams';
 
+type GameEdition = 'FC24' | 'FC25' | 'FC26' | 'FC27';
 type Venue = 'Local' | 'Visita' | 'Neutral';
-type CareerMode = 'Mánager' | 'Jugador';
+type CareerMode = 'Entrenador' | 'Jugador';
+type DashboardTab = 'overview' | 'matches' | 'log';
 
 interface MatchRecord {
   id: string;
@@ -39,7 +39,14 @@ interface StoragePayload {
   activeCareerId: string | null;
 }
 
-const STORAGE_KEY = 'eafc_career_tracker_neon_v2';
+const STORAGE_KEY = 'eafc_career_tracker_nexus_v3';
+
+const GAME_EDITIONS: { id: GameEdition; label: string }[] = [
+  { id: 'FC24', label: 'EA FC 24' },
+  { id: 'FC25', label: 'EA FC 25' },
+  { id: 'FC26', label: 'EA FC 26' },
+  { id: 'FC27', label: 'EA FC 27' },
+];
 
 const DEFAULT_COMPETITIONS = [
   'Liga Nacional',
@@ -53,7 +60,7 @@ const DEFAULT_COMPETITIONS = [
   'Amistoso / Internacional',
 ];
 
-const COUNTRIES_FOR_FILTER = [
+const COUNTRIES = [
   '',
   'Argentina',
   'España',
@@ -74,70 +81,242 @@ const COUNTRIES_FOR_FILTER = [
   'Colombia',
 ];
 
-function getTodayISO(): string {
+function todayISO(): string {
   return new Date().toISOString().split('T')[0];
 }
 
-function getMatchResult(teamGoals: number, opponentGoals: number): 'V' | 'E' | 'D' {
-  if (teamGoals > opponentGoals) return 'V';
-  if (teamGoals === opponentGoals) return 'E';
+function matchResult(teamGoals: number, oppGoals: number): 'V' | 'E' | 'D' {
+  if (teamGoals > oppGoals) return 'V';
+  if (teamGoals === oppGoals) return 'E';
   return 'D';
 }
 
-function loadInitialPayload(): StoragePayload {
+function scrollToSection(id: string): void {
+  window.setTimeout(() => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+  }, 30);
+}
+
+function loadPayload(): StoragePayload {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as StoragePayload;
-      if (Array.isArray(parsed.careers)) {
-        return {
-          careers: parsed.careers,
-          activeCareerId: null, // Siempre inicia en el hub de Carreras
-        };
+    for (const key of [STORAGE_KEY, 'eafc_career_tracker_neon_v2']) {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed?.careers)) {
+        return { careers: parsed.careers, activeCareerId: null };
       }
     }
-
-    // Migración automática si existía el formato v1 (array de partidos)
-    const legacyRaw = localStorage.getItem('eafc_career_tracker_v1');
-    if (legacyRaw) {
-      const legacyMatches = JSON.parse(legacyRaw);
-      if (Array.isArray(legacyMatches) && legacyMatches.length > 0) {
-        const migrated: CareerSave = {
-          id: `migrated-${Date.now()}`,
-          name: 'Carrera Migrada',
-          edition: (legacyMatches[0]?.edition as GameEdition) || 'FC24',
-          mode: 'Jugador',
-          club: 'Mi Club',
-          leagueCountry: '',
-          startSeason: legacyMatches[0]?.season || '2024/25',
-          createdAt: getTodayISO(),
-          updatedAt: getTodayISO(),
-          matches: legacyMatches,
+    const legacy = localStorage.getItem('eafc_career_tracker_v1');
+    if (legacy) {
+      const arr = JSON.parse(legacy);
+      if (Array.isArray(arr) && arr.length > 0) {
+        return {
+          careers: [
+            {
+              id: `legacy-${Date.now()}`,
+              name: 'Carrera Migrada',
+              edition: (arr[0]?.edition as GameEdition) || 'FC24',
+              mode: 'Jugador',
+              club: 'Mi Club',
+              leagueCountry: '',
+              startSeason: arr[0]?.season || '2024/25',
+              createdAt: todayISO(),
+              updatedAt: todayISO(),
+              matches: arr,
+            },
+          ],
+          activeCareerId: null,
         };
-        return { careers: [migrated], activeCareerId: null };
       }
     }
   } catch {
-    // Ignorar errores de lectura corrupta
+    // Ignorar storage corrupto
   }
   return { careers: [], activeCareerId: null };
 }
 
-export function App() {
-  const [payload, setPayload] = useState<StoragePayload>(loadInitialPayload);
-  const [view, setView] = useState<'hub' | 'dashboard'>('hub');
+function RadarChart({
+  values,
+}: {
+  values: [number, number, number, number, number, number];
+}) {
+  const labels = ['GOL', 'ASI', 'DEF', 'RIT', 'NOT', 'G+A'];
+  const cx = 135;
+  const cy = 112;
+  const maxR = 72;
 
-  // Modal / formulario de crear carrera
-  const [showCreateModal, setShowCreateModal] = useState(false);
+  const points = values.map((v, i) => {
+    const clamped = Math.max(0.18, Math.min(1, v));
+    const angle = (Math.PI * 2 * i) / 6 - Math.PI / 2;
+    return {
+      x: cx + Math.cos(angle) * maxR * clamped,
+      y: cy + Math.sin(angle) * maxR * clamped,
+      lx: cx + Math.cos(angle) * (maxR + 24),
+      ly: cy + Math.sin(angle) * (maxR + 24),
+      label: labels[i],
+    };
+  });
+
+  const poly = points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const outer = Array.from({ length: 6 }, (_, i) => {
+    const angle = (Math.PI * 2 * i) / 6 - Math.PI / 2;
+    return `${(cx + Math.cos(angle) * maxR).toFixed(1)},${(cy + Math.sin(angle) * maxR).toFixed(1)}`;
+  }).join(' ');
+
+  return (
+    <svg viewBox="0 0 270 224" style={{ width: '100%', maxHeight: 230 }}>
+      <defs>
+        <linearGradient id="radarFill" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#ff3b42" stopOpacity="0.65" />
+          <stop offset="100%" stopColor="#ff7a45" stopOpacity="0.32" />
+        </linearGradient>
+      </defs>
+      <polygon
+        points={outer}
+        fill="rgba(255,255,255,0.02)"
+        stroke="rgba(255,255,255,0.14)"
+        strokeWidth="1"
+      />
+      {points.map((_, i) => (
+        <line
+          key={i}
+          x1={cx}
+          y1={cy}
+          x2={cx + Math.cos((Math.PI * 2 * i) / 6 - Math.PI / 2) * maxR}
+          y2={cy + Math.sin((Math.PI * 2 * i) / 6 - Math.PI / 2) * maxR}
+          stroke="rgba(255,255,255,0.09)"
+          strokeWidth="1"
+        />
+      ))}
+      <polygon
+        points={poly}
+        fill="url(#radarFill)"
+        stroke="#ff3b42"
+        strokeWidth="2.2"
+      />
+      {points.map((p) => (
+        <text
+          key={p.label}
+          x={p.lx}
+          y={p.ly + 4}
+          textAnchor="middle"
+          fill="#a1a1b2"
+          fontSize="10"
+          fontWeight="700"
+        >
+          {p.label}
+        </text>
+      ))}
+    </svg>
+  );
+}
+
+function FormCurveChart({ matches }: { matches: MatchRecord[] }) {
+  const recent = [...matches].slice(0, 12).reverse();
+  if (recent.length < 2) {
+    return (
+      <div
+        style={{
+          height: 190,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: '#7e7e90',
+          fontSize: 13,
+        }}
+      >
+        Registra al menos 2 partidos para ver la curva de rendimiento.
+      </div>
+    );
+  }
+
+  const w = 520;
+  const h = 190;
+  const padX = 28;
+  const padY = 24;
+  const ratings = recent.map((m) => m.rating);
+  const minR = Math.min(5, ...ratings);
+  const maxR = Math.max(9.5, ...ratings);
+
+  const coords = recent.map((m, idx) => {
+    const x = padX + (idx / Math.max(1, recent.length - 1)) * (w - padX * 2);
+    const ratio = (m.rating - minR) / Math.max(0.1, maxR - minR);
+    const y = h - padY - ratio * (h - padY * 2);
+    return { x, y, rating: m.rating, opp: m.opponent };
+  });
+
+  const lineD = coords
+    .map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
+    .join(' ');
+  const areaD = `${lineD} L ${coords[coords.length - 1].x.toFixed(1)} ${h - padY} L ${coords[0].x.toFixed(1)} ${h - padY} Z`;
+
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height: 195 }}>
+      <defs>
+        <linearGradient id="curveStroke" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#CE1419" />
+          <stop offset="100%" stopColor="#ff8a4c" />
+        </linearGradient>
+        <linearGradient id="curveArea" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#ff3b42" stopOpacity="0.34" />
+          <stop offset="100%" stopColor="#ff3b42" stopOpacity="0.0" />
+        </linearGradient>
+      </defs>
+      {[0, 0.5, 1].map((t) => {
+        const y = h - padY - t * (h - padY * 2);
+        return (
+          <line
+            key={t}
+            x1={padX}
+            y1={y}
+            x2={w - padX}
+            y2={y}
+            stroke="rgba(255,255,255,0.08)"
+            strokeDasharray="4 4"
+          />
+        );
+      })}
+      <path d={areaD} fill="url(#curveArea)" />
+      <path
+        d={lineD}
+        fill="none"
+        stroke="url(#curveStroke)"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
+      {coords.map((c, i) => (
+        <circle
+          key={i}
+          cx={c.x}
+          cy={c.y}
+          r={i === coords.length - 1 ? 5.5 : 3.5}
+          fill={i === coords.length - 1 ? '#ff8a4c' : '#ff3b42'}
+          stroke="#0d0d12"
+          strokeWidth="1.5"
+        />
+      ))}
+    </svg>
+  );
+}
+
+export function App() {
+  const [payload, setPayload] = useState<StoragePayload>(loadPayload);
+  const [view, setView] = useState<'hub' | 'dashboard'>('hub');
+  const [tab, setTab] = useState<DashboardTab>('overview');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Modal crear carrera
+  const [showCreate, setShowCreate] = useState(false);
   const [careerName, setCareerName] = useState('');
   const [careerEdition, setCareerEdition] = useState<GameEdition>('FC27');
-  const [careerMode, setCareerMode] = useState<CareerMode>('Mánager');
+  const [careerMode, setCareerMode] = useState<CareerMode>('Entrenador');
   const [careerClub, setCareerClub] = useState('');
-  const [careerCountry, setCareerCountry] = useState('Argentina');
-  const [careerStartSeason, setCareerStartSeason] = useState('2026/27');
+  const [careerCountry, setCareerCountry] = useState('Chile');
+  const [careerSeason, setCareerSeason] = useState('2026/27');
 
-  // Formulario de partido dentro de la carrera activa
-  const [date, setDate] = useState(getTodayISO());
+  // Formulario partido
+  const [date, setDate] = useState(todayISO());
   const [season, setSeason] = useState('2026/27');
   const [competition, setCompetition] = useState('Liga Nacional');
   const [opponent, setOpponent] = useState('');
@@ -149,21 +328,15 @@ export function App() {
   const [yellowCards, setYellowCards] = useState(0);
   const [redCards, setRedCards] = useState(0);
   const [rating, setRating] = useState(7.0);
-  const [seasonFilter, setSeasonFilter] = useState<string>('ALL');
+  const [seasonFilter, setSeasonFilter] = useState('ALL');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          careers: payload.careers,
-          activeCareerId: payload.activeCareerId,
-        })
-      );
-    } catch (err) {
-      console.error('Error guardando carreras:', err);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignorar error de cuota
     }
   }, [payload]);
 
@@ -173,39 +346,41 @@ export function App() {
   );
 
   const openCareer = (id: string) => {
-    const target = payload.careers.find((c) => c.id === id);
+    const c = payload.careers.find((item) => item.id === id);
     setPayload((prev) => ({ ...prev, activeCareerId: id }));
-    setSeason(target?.startSeason || '2026/27');
+    setSeason(c?.startSeason || '2026/27');
     setSeasonFilter('ALL');
+    setTab('overview');
     setView('dashboard');
   };
 
   const handleCreateCareer = (e: React.FormEvent) => {
     e.preventDefault();
     if (!careerClub.trim()) return;
-
-    const newCareer: CareerSave = {
-      id: `career-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: careerName.trim() || `${careerClub.trim()} · ${careerEdition.replace('FC', 'FC ')}`,
+    const created: CareerSave = {
+      id: `career-${Date.now()}`,
+      name:
+        careerName.trim() ||
+        `${careerClub.trim()} · ${careerEdition.replace('FC', 'FC ')}`,
       edition: careerEdition,
       mode: careerMode,
       club: careerClub.trim(),
       leagueCountry: careerCountry,
-      startSeason: careerStartSeason.trim() || '2026/27',
-      createdAt: getTodayISO(),
-      updatedAt: getTodayISO(),
+      startSeason: careerSeason.trim() || '2026/27',
+      createdAt: todayISO(),
+      updatedAt: todayISO(),
       matches: [],
     };
-
     setPayload((prev) => ({
-      careers: [newCareer, ...prev.careers],
-      activeCareerId: newCareer.id,
+      careers: [created, ...prev.careers],
+      activeCareerId: created.id,
     }));
-    setSeason(newCareer.startSeason);
+    setSeason(created.startSeason);
     setSeasonFilter('ALL');
-    setShowCreateModal(false);
+    setShowCreate(false);
     setCareerName('');
     setCareerClub('');
+    setTab('overview');
     setView('dashboard');
   };
 
@@ -219,9 +394,8 @@ export function App() {
   const handleAddMatch = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeCareer || !opponent.trim()) return;
-
-    const newMatch: MatchRecord = {
-      id: `m-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    const m: MatchRecord = {
+      id: `m-${Date.now()}`,
       date,
       season: season.trim() || activeCareer.startSeason,
       competition: competition.trim() || 'Liga Nacional',
@@ -235,16 +409,14 @@ export function App() {
       redCards: Math.max(0, Number(redCards) || 0),
       rating: Math.min(10, Math.max(1, Number(rating) || 7.0)),
     };
-
     setPayload((prev) => ({
       ...prev,
       careers: prev.careers.map((c) =>
         c.id === activeCareer.id
-          ? { ...c, updatedAt: getTodayISO(), matches: [newMatch, ...c.matches] }
+          ? { ...c, updatedAt: todayISO(), matches: [m, ...c.matches] }
           : c
       ),
     }));
-
     setOpponent('');
     setTeamGoals(0);
     setOpponentGoals(0);
@@ -253,6 +425,7 @@ export function App() {
     setYellowCards(0);
     setRedCards(0);
     setRating(7.0);
+    setTab('matches');
   };
 
   const handleDeleteMatch = (matchId: string) => {
@@ -261,25 +434,24 @@ export function App() {
       ...prev,
       careers: prev.careers.map((c) =>
         c.id === activeCareer.id
-          ? { ...c, updatedAt: getTodayISO(), matches: c.matches.filter((m) => m.id !== matchId) }
+          ? {
+              ...c,
+              updatedAt: todayISO(),
+              matches: c.matches.filter((m) => m.id !== matchId),
+            }
           : c
       ),
     }));
   };
 
   const handleExportJSON = () => {
-    const dataToExport = {
-      version: 2,
-      exportedAt: new Date().toISOString(),
-      careers: payload.careers,
-    };
-    const blob = new Blob([JSON.stringify(dataToExport, null, 2)], {
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: 'application/json',
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `eafc-careers-neon-${getTodayISO()}.json`;
+    a.download = `eafc-nexus-${todayISO()}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -292,23 +464,19 @@ export function App() {
       try {
         const parsed = JSON.parse(String(reader.result));
         if (Array.isArray(parsed?.careers)) {
-          setPayload({
-            careers: parsed.careers,
-            activeCareerId: null,
-          });
+          setPayload({ careers: parsed.careers, activeCareerId: null });
           setView('hub');
         } else if (Array.isArray(parsed)) {
-          // Respaldo v1 de partidos
           const imported: CareerSave = {
-            id: `import-${Date.now()}`,
-            name: `Carrera Importada (${getTodayISO()})`,
+            id: `imp-${Date.now()}`,
+            name: `Importada ${todayISO()}`,
             edition: (parsed[0]?.edition as GameEdition) || 'FC24',
             mode: 'Jugador',
             club: 'Club Importado',
             leagueCountry: '',
             startSeason: parsed[0]?.season || '2024/25',
-            createdAt: getTodayISO(),
-            updatedAt: getTodayISO(),
+            createdAt: todayISO(),
+            updatedAt: todayISO(),
             matches: parsed,
           };
           setPayload((prev) => ({
@@ -316,11 +484,9 @@ export function App() {
             activeCareerId: imported.id,
           }));
           setView('dashboard');
-        } else {
-          alert('JSON no reconocido.');
         }
       } catch {
-        alert('Error al leer el archivo JSON.');
+        alert('Archivo JSON inválido.');
       }
     };
     reader.readAsText(file);
@@ -329,478 +495,645 @@ export function App() {
 
   const seasons = useMemo(() => {
     if (!activeCareer) return [];
-    const set = new Set<string>([activeCareer.startSeason]);
-    activeCareer.matches.forEach((m) => set.add(m.season));
-    return Array.from(set);
+    const s = new Set<string>([activeCareer.startSeason]);
+    activeCareer.matches.forEach((m) => s.add(m.season));
+    return Array.from(s);
   }, [activeCareer]);
 
-  const visibleMatches = useMemo(() => {
+  const filteredMatches = useMemo(() => {
     if (!activeCareer) return [];
-    if (seasonFilter === 'ALL') return activeCareer.matches;
-    return activeCareer.matches.filter((m) => m.season === seasonFilter);
-  }, [activeCareer, seasonFilter]);
+    const q = searchQuery.trim().toLowerCase();
+    return activeCareer.matches.filter((m) => {
+      const okSeason = seasonFilter === 'ALL' || m.season === seasonFilter;
+      const okQuery =
+        !q ||
+        m.opponent.toLowerCase().includes(q) ||
+        m.competition.toLowerCase().includes(q);
+      return okSeason && okQuery;
+    });
+  }, [activeCareer, seasonFilter, searchQuery]);
 
   const stats = useMemo(() => {
-    const played = visibleMatches.length;
-    const totalGoals = visibleMatches.reduce((a, m) => a + m.goals, 0);
-    const totalAssists = visibleMatches.reduce((a, m) => a + m.assists, 0);
-    const totalYellow = visibleMatches.reduce((a, m) => a + m.yellowCards, 0);
-    const totalRed = visibleMatches.reduce((a, m) => a + m.redCards, 0);
-    const avgRating =
-      played > 0 ? visibleMatches.reduce((a, m) => a + m.rating, 0) / played : 0;
-    let wins = 0;
-    let draws = 0;
-    let losses = 0;
-    for (const m of visibleMatches) {
-      const r = getMatchResult(m.teamGoals, m.opponentGoals);
-      if (r === 'V') wins++;
-      else if (r === 'E') draws++;
-      else losses++;
+    const pj = filteredMatches.length;
+    const g = filteredMatches.reduce((a, m) => a + m.goals, 0);
+    const as = filteredMatches.reduce((a, m) => a + m.assists, 0);
+    const yc = filteredMatches.reduce((a, m) => a + m.yellowCards, 0);
+    const rc = filteredMatches.reduce((a, m) => a + m.redCards, 0);
+    const avg =
+      pj > 0 ? filteredMatches.reduce((a, m) => a + m.rating, 0) / pj : 0;
+    let v = 0,
+      e = 0,
+      d = 0;
+    for (const m of filteredMatches) {
+      const r = matchResult(m.teamGoals, m.opponentGoals);
+      if (r === 'V') v++;
+      else if (r === 'E') e++;
+      else d++;
     }
-    return { played, totalGoals, totalAssists, totalYellow, totalRed, avgRating, wins, draws, losses };
-  }, [visibleMatches]);
+    const winPct = pj > 0 ? Math.round((v / pj) * 100) : 0;
+
+    const compMap = new Map<
+      string,
+      { comp: string; pj: number; g: number; as: number; ratingSum: number }
+    >();
+    for (const m of filteredMatches) {
+      const cur = compMap.get(m.competition) ?? {
+        comp: m.competition,
+        pj: 0,
+        g: 0,
+        as: 0,
+        ratingSum: 0,
+      };
+      cur.pj += 1;
+      cur.g += m.goals;
+      cur.as += m.assists;
+      cur.ratingSum += m.rating;
+      compMap.set(m.competition, cur);
+    }
+
+    return {
+      pj,
+      g,
+      as,
+      yc,
+      rc,
+      avg,
+      v,
+      e,
+      d,
+      winPct,
+      competitions: Array.from(compMap.values()),
+    };
+  }, [filteredMatches]);
+
+  const radarValues: [number, number, number, number, number, number] = [
+    Math.min(1, stats.g / Math.max(1, stats.pj * 1.2)),
+    Math.min(1, stats.as / Math.max(1, stats.pj * 0.9)),
+    Math.min(1, (stats.v + stats.e * 0.4) / Math.max(1, stats.pj)),
+    Math.min(1, stats.winPct / 100),
+    Math.min(1, stats.avg / 10),
+    Math.min(1, (stats.g + stats.as) / Math.max(1, stats.pj * 1.8)),
+  ];
+
+  const filteredCareers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return payload.careers;
+    return payload.careers.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.club.toLowerCase().includes(q) ||
+        c.edition.toLowerCase().includes(q)
+    );
+  }, [payload.careers, searchQuery]);
 
   return (
-    <div className="min-h-screen bg-[#050507] text-zinc-100 selection:bg-[#CE1419]/40">
-      {/* Barra superior neón */}
-      <header className="sticky top-0 z-30 border-b border-[#CE1419]/35 bg-[#09090d]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#CE1419] bg-[#CE1419]/20 font-black tracking-tighter text-[#ff3b42] shadow-[0_0_16px_rgba(206,20,25,0.5)]">
-              FC
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-base font-extrabold tracking-wide text-white">
-                  EA FC CAREER <span className="text-[#ff3b42]">NEXUS</span>
-                </span>
-                {activeCareer && view === 'dashboard' && (
-                  <span className="rounded border border-[#CE1419]/50 bg-[#CE1419]/15 px-2 py-0.5 text-[11px] font-bold text-[#ff6b70]">
-                    {activeCareer.edition.replace('FC', 'FC ')} · {activeCareer.mode}
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-zinc-400">
-                {view === 'hub'
-                  ? 'Selector de carreras · Base de datos local por navegador'
-                  : `${activeCareer?.name} — Club: ${activeCareer?.club}`}
-              </p>
-            </div>
+    <div className="nexus-shell">
+      <aside className="nexus-sidebar">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 6px' }}>
+          <div
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 10,
+              background: 'rgba(206,20,25,0.2)',
+              border: '1px solid #ff3b42',
+              display: 'grid',
+              placeItems: 'center',
+              fontWeight: 900,
+              color: '#ff4b52',
+              boxShadow: '0 0 16px rgba(206,20,25,0.45)',
+            }}
+          >
+            FC
           </div>
-
-          <div className="flex items-center gap-2">
-            {view === 'dashboard' && (
-              <button
-                type="button"
-                onClick={() => setView('hub')}
-                className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#CE1419] hover:text-white"
-              >
-                ← Carreras
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleExportJSON}
-              className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-zinc-500"
-            >
-              Exportar JSON
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json"
-              onChange={handleImportJSON}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="rounded-lg border border-[#CE1419]/60 bg-[#CE1419]/15 px-3 py-1.5 text-xs font-semibold text-[#ff7378] hover:bg-[#CE1419]/25"
-            >
-              Importar JSON
-            </button>
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 14, letterSpacing: 0.4 }}>
+              SOCCER<span style={{ color: '#ff3b42' }}>NEXUS</span>
+            </div>
+            <div style={{ fontSize: 11, color: '#8f8fa3' }}>EA FC 24 – 27</div>
           </div>
         </div>
-      </header>
 
-      {/* HUB DE CARRERAS (Pantalla inicial) */}
-      {view === 'hub' ? (
-        <main className="mx-auto max-w-6xl px-4 py-10">
-          <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#ff484e]">
-                Modo Carrera · FC 24 – FC 27
-              </p>
-              <h1 className="mt-1 text-3xl font-black tracking-tight text-white">
-                Elige o crea tu carrera
-              </h1>
-              <p className="mt-1 text-sm text-zinc-400">
-                Cada amigo o navegador mantiene su propia base de datos local aislada.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowCreateModal(true)}
-              className="neon-btn-red rounded-xl px-5 py-3 text-sm font-bold text-white transition"
-            >
-              + Nueva Carrera
-            </button>
-          </div>
+        <nav style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <button
+            type="button"
+            className={`nexus-nav-item ${view === 'hub' ? 'active' : ''}`}
+            onClick={() => setView('hub')}
+          >
+            <span>Hub de Carreras</span>
+            <span style={{ fontSize: 11, opacity: 0.8 }}>{payload.careers.length}</span>
+          </button>
 
-          {payload.careers.length === 0 ? (
-            <div className="neon-panel rounded-2xl p-10 text-center">
-              <p className="text-lg font-bold text-white">No tienes carreras guardadas todavía</p>
-              <p className="mx-auto mt-2 max-w-md text-sm text-zinc-400">
-                Crea una nueva carrera eligiendo tu edición de EA FC (24 a 27), club y modo, o importa un respaldo JSON.
-              </p>
+          {activeCareer && (
+            <>
+              <div
+                style={{
+                  fontSize: 10,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.12em',
+                  color: '#6e6e82',
+                  padding: '10px 10px 4px',
+                }}
+              >
+                {activeCareer.club}
+              </div>
               <button
                 type="button"
-                onClick={() => setShowCreateModal(true)}
-                className="neon-btn-red mt-6 rounded-xl px-6 py-2.5 text-sm font-bold text-white"
+                className={`nexus-nav-item ${view === 'dashboard' && tab === 'overview' ? 'active' : ''}`}
+                onClick={() => {
+                  setView('dashboard');
+                  setTab('overview');
+                }}
               >
-                Crear primera carrera
+                <span>Dashboard</span>
               </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {payload.careers.map((career) => {
-                const g = career.matches.reduce((a, m) => a + m.goals, 0);
-                const as = career.matches.reduce((a, m) => a + m.assists, 0);
-                return (
-                  <div
-                    key={career.id}
-                    className="neon-panel group flex flex-col justify-between rounded-2xl p-5 transition hover:border-[#ff3b42]"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="rounded bg-[#CE1419]/20 px-2.5 py-0.5 text-[11px] font-extrabold tracking-wider text-[#ff6b70]">
-                          {career.edition.replace('FC', 'EA FC ')}
-                        </span>
-                        <span className="text-[11px] font-medium text-zinc-400">
-                          {career.mode} · {career.startSeason}
-                        </span>
-                      </div>
-                      <h2 className="mt-3 text-xl font-extrabold text-white">{career.name}</h2>
-                      <p className="text-sm font-semibold text-[#ff5b61]">{career.club}</p>
-                    </div>
-
-                    <div className="mt-5 grid grid-cols-3 gap-2 rounded-xl border border-zinc-800/80 bg-black/50 p-3 text-center">
-                      <div>
-                        <div className="text-[10px] uppercase text-zinc-500">PJ</div>
-                        <div className="text-base font-bold text-white">{career.matches.length}</div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] uppercase text-zinc-500">Goles</div>
-                        <div className="text-base font-bold text-[#ff5b61]">{g}</div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] uppercase text-zinc-500">Asist.</div>
-                        <div className="text-base font-bold text-zinc-200">{as}</div>
-                      </div>
-                    </div>
-
-                    <div className="mt-4 flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openCareer(career.id)}
-                        className="neon-btn-red flex-1 rounded-xl py-2 text-xs font-bold text-white"
-                      >
-                        Cargar Dashboard
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCareer(career.id)}
-                        className="rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-2 text-xs font-semibold text-zinc-400 hover:border-red-500/60 hover:text-red-400"
-                      >
-                        Borrar
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+              <button
+                type="button"
+                className={`nexus-nav-item ${view === 'dashboard' && tab === 'log' ? 'active' : ''}`}
+                onClick={() => {
+                  setView('dashboard');
+                  setTab('log');
+                  scrollToSection('nexus-log');
+                }}
+              >
+                <span>Registrar partido</span>
+              </button>
+              <button
+                type="button"
+                className={`nexus-nav-item ${view === 'dashboard' && tab === 'matches' ? 'active' : ''}`}
+                onClick={() => {
+                  setView('dashboard');
+                  setTab('matches');
+                  scrollToSection('nexus-history');
+                }}
+              >
+                <span>Historial</span>
+                <span style={{ fontSize: 11 }}>{activeCareer.matches.length}</span>
+              </button>
+            </>
           )}
-        </main>
-      ) : (
-        /* DASHBOARD DE LA CARRERA ACTIVA */
-        activeCareer && (
-          <main className="mx-auto max-w-7xl space-y-6 px-4 py-6">
-            {/* Cabecera de carrera + filtro de temporada */}
-            <div className="neon-panel flex flex-col justify-between gap-4 rounded-2xl p-5 sm:flex-row sm:items-center">
+        </nav>
+
+        <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <button type="button" className="nexus-btn-primary" onClick={() => setShowCreate(true)}>
+            + Nueva Carrera
+          </button>
+          <button type="button" className="nexus-btn-ghost" onClick={handleExportJSON}>
+            Exportar JSON
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json"
+            onChange={handleImportJSON}
+            style={{ display: 'none' }}
+          />
+          <button
+            type="button"
+            className="nexus-btn-ghost"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            Importar JSON
+          </button>
+        </div>
+      </aside>
+
+      <div className="nexus-main-wrap">
+        <header className="nexus-topbar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span style={{ fontWeight: 700, fontSize: 14 }}>
+              {view === 'hub'
+                ? 'Selector de Carreras'
+                : `${activeCareer?.name ?? ''} · ${activeCareer?.edition.replace('FC', 'EA FC ')}`}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <input
+              type="text"
+              className="nexus-input"
+              style={{ width: 220, padding: '7px 12px' }}
+              placeholder={view === 'hub' ? 'Buscar carrera o club...' : 'Buscar rival o liga...'}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            {view === 'dashboard' && (
+              <select
+                className="nexus-select"
+                style={{ width: 135, padding: '7px 10px' }}
+                value={seasonFilter}
+                onChange={(e) => setSeasonFilter(e.target.value)}
+              >
+                <option value="ALL">Todas temp.</option>
+                {seasons.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        </header>
+
+        {view === 'hub' ? (
+          <main className="nexus-content">
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 12,
+              }}
+            >
               <div>
-                <div className="text-xs font-bold uppercase tracking-widest text-[#ff484e]">
-                  {activeCareer.edition.replace('FC', 'EA FC ')} · Modo {activeCareer.mode}
+                <div style={{ fontSize: 11, fontWeight: 800, color: '#ff4b52', letterSpacing: '0.18em' }}>
+                  MODO CARRERA · PERSISTENCIA LOCAL
                 </div>
-                <h1 className="text-2xl font-black text-white">
-                  {activeCareer.name} <span className="text-zinc-500">/</span>{' '}
-                  <span className="text-[#ff5b61]">{activeCareer.club}</span>
+                <h1 style={{ margin: '4px 0 0', fontSize: 28, fontWeight: 900 }}>
+                  Tus partidas guardadas
                 </h1>
               </div>
-              <div className="flex items-center gap-2">
-                <label className="text-xs text-zinc-400">Temporada:</label>
-                <select
-                  value={seasonFilter}
-                  onChange={(e) => setSeasonFilter(e.target.value)}
-                  className="rounded-lg border border-[#CE1419]/40 bg-zinc-950 px-3 py-1.5 text-xs font-semibold text-white outline-none"
-                >
-                  <option value="ALL">Todas</option>
-                  {seasons.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <button type="button" className="nexus-btn-primary" onClick={() => setShowCreate(true)}>
+                + Crear nueva carrera
+              </button>
             </div>
 
-            {/* KPIs Neón */}
-            <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="neon-panel rounded-2xl p-4">
-                <p className="text-xs uppercase tracking-wider text-zinc-400">Partidos</p>
-                <p className="mt-1 text-3xl font-black text-white">{stats.played}</p>
-                <p className="mt-1 text-xs text-zinc-400">
-                  {stats.wins}V · {stats.draws}E · {stats.losses}D
+            {filteredCareers.length === 0 ? (
+              <div className="nexus-card nexus-card-neon" style={{ textAlign: 'center', padding: 44 }}>
+                <div style={{ fontSize: 18, fontWeight: 800 }}>Sin carreras todavía</div>
+                <p style={{ color: '#9a9aa8', fontSize: 13, marginTop: 6 }}>
+                  Crea una partida eligiendo EA FC 24–27, tu club y modo, o importa un JSON.
                 </p>
               </div>
-              <div className="neon-panel rounded-2xl p-4">
-                <p className="text-xs uppercase tracking-wider text-zinc-400">Goles / Asist.</p>
-                <p className="mt-1 text-3xl font-black text-[#ff484e]">
-                  {stats.totalGoals} / {stats.totalAssists}
-                </p>
-                <p className="mt-1 text-xs text-zinc-400">
-                  G+A: {stats.totalGoals + stats.totalAssists}
-                </p>
-              </div>
-              <div className="neon-panel rounded-2xl p-4">
-                <p className="text-xs uppercase tracking-wider text-zinc-400">Valoración</p>
-                <p className="mt-1 text-3xl font-black text-white">
-                  {stats.avgRating.toFixed(2)}
-                </p>
-                <p className="mt-1 text-xs text-zinc-400">Media general</p>
-              </div>
-              <div className="neon-panel rounded-2xl p-4">
-                <p className="text-xs uppercase tracking-wider text-zinc-400">Tarjetas</p>
-                <p className="mt-1 text-3xl font-black">
-                  <span className="text-amber-400">{stats.totalYellow}</span>
-                  <span className="mx-1.5 text-zinc-600">/</span>
-                  <span className="text-[#ff3b42]">{stats.totalRed}</span>
-                </p>
-                <p className="mt-1 text-xs text-zinc-400">Amarillas / Rojas</p>
-              </div>
-            </section>
+            ) : (
+              <div className="nexus-grid-careers">
+                {filteredCareers.map((c) => {
+                  const g = c.matches.reduce((a, m) => a + m.goals, 0);
+                  const as = c.matches.reduce((a, m) => a + m.assists, 0);
+                  return (
+                    <div key={c.id} className="nexus-card nexus-card-neon">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                        <span style={{ color: '#ff5c62', fontWeight: 800 }}>
+                          {c.edition.replace('FC', 'EA FC ')}
+                        </span>
+                        <span style={{ color: '#9a9aa8' }}>
+                          {c.mode} · {c.startSeason}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 18, fontWeight: 800, marginTop: 8 }}>{c.name}</div>
+                      <div style={{ fontSize: 13, color: '#ff7a45', fontWeight: 600 }}>{c.club}</div>
 
-            {/* Formulario Registrar Partido */}
-            <section className="neon-panel rounded-2xl p-5">
-              <h2 className="mb-4 text-sm font-extrabold uppercase tracking-wider text-[#ff5b61]">
-                Registrar partido ({activeCareer.edition.replace('FC', 'EA FC ')})
-              </h2>
-              <form onSubmit={handleAddMatch} className="space-y-4">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(3, 1fr)',
+                          gap: 8,
+                          marginTop: 14,
+                          padding: 10,
+                          borderRadius: 12,
+                          background: 'rgba(0,0,0,0.35)',
+                          textAlign: 'center',
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: 10, color: '#8f8fa3' }}>PJ</div>
+                          <div style={{ fontWeight: 800 }}>{c.matches.length}</div>
+                        </div>
+                        <div>
+                          <div style={{ fontSize: 10, color: '#8f8fa3' }}>GOL</div>
+                          <div style={{ fontWeight: 800, color: '#ff4b52' }}>{g}</div>
+                        </div>
+                        <div>
+                          <div style={{ fontSize: 10, color: '#8f8fa3' }}>ASI</div>
+                          <div style={{ fontWeight: 800 }}>{as}</div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+                        <button
+                          type="button"
+                          className="nexus-btn-primary"
+                          style={{ flex: 1 }}
+                          onClick={() => openCareer(c.id)}
+                        >
+                          Cargar carrera
+                        </button>
+                        <button
+                          type="button"
+                          className="nexus-btn-ghost"
+                          onClick={() => handleDeleteCareer(c.id)}
+                        >
+                          Borrar
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </main>
+        ) : (
+          activeCareer && (
+            <main className="nexus-content">
+              <section className="nexus-grid-top">
+                <div
+                  className="nexus-card nexus-card-neon"
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}
+                >
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-400">Fecha</label>
-                    <input
-                      type="date"
-                      value={date}
-                      onChange={(e) => setDate(e.target.value)}
-                      className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white outline-none focus:border-[#CE1419]"
-                    />
+                    <div style={{ fontSize: 11, color: '#ff5c62', fontWeight: 800 }}>
+                      {activeCareer.mode.toUpperCase()} · {activeCareer.edition.replace('FC', 'EA FC ')}
+                    </div>
+                    <div style={{ fontSize: 24, fontWeight: 900, marginTop: 4 }}>
+                      {activeCareer.club}
+                    </div>
+                    <div style={{ fontSize: 12, color: '#9a9aa8', marginTop: 2 }}>
+                      {activeCareer.name} · Temp. {activeCareer.startSeason}
+                    </div>
                   </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontSize: 11, color: '#9a9aa8' }}>G + A</div>
+                    <div style={{ fontSize: 28, fontWeight: 900, color: '#ff4b52' }}>
+                      {stats.g + stats.as}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="nexus-card" style={{ textAlign: 'center' }}>
+                  <div style={{ fontSize: 11, color: '#9a9aa8', textTransform: 'uppercase' }}>
+                    Balance (V / E / D)
+                  </div>
+                  <div style={{ fontSize: 22, fontWeight: 900, marginTop: 8 }}>
+                    {stats.v}V · {stats.e}E · {stats.d}D
+                  </div>
+                  <div style={{ fontSize: 12, color: '#ff7a45', marginTop: 4 }}>
+                    {stats.pj} partidos · {stats.winPct}% victorias
+                  </div>
+                </div>
+
+                <div
+                  className="nexus-card"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
+                >
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-400">Temporada</label>
+                    <div style={{ fontSize: 11, color: '#9a9aa8', textTransform: 'uppercase' }}>
+                      Valoración media
+                    </div>
+                    <div style={{ fontSize: 26, fontWeight: 900, marginTop: 6 }}>
+                      {stats.avg.toFixed(2)}
+                    </div>
+                    <div style={{ fontSize: 11, color: '#9a9aa8' }}>
+                      {stats.g}G / {stats.as}A · {stats.yc}🟨 {stats.rc}🟥
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      width: 68,
+                      height: 68,
+                      borderRadius: '50%',
+                      border: '4px solid #ff3b42',
+                      boxShadow: '0 0 18px rgba(206,20,25,0.45)',
+                      display: 'grid',
+                      placeItems: 'center',
+                      fontWeight: 900,
+                      fontSize: 14,
+                    }}
+                  >
+                    {stats.winPct}%
+                  </div>
+                </div>
+              </section>
+
+              <section className="nexus-grid-mid">
+                <div className="nexus-card">
+                  <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 6 }}>
+                    Perfil de rendimiento
+                  </div>
+                  <RadarChart values={radarValues} />
+                </div>
+
+                <div className="nexus-card">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ fontSize: 13, fontWeight: 800 }}>
+                      Evolución de valoración (últimos 12)
+                    </div>
+                    <span style={{ fontSize: 11, color: '#ff7a45', fontWeight: 700 }}>
+                      Media {stats.avg.toFixed(1)}
+                    </span>
+                  </div>
+                  <FormCurveChart matches={filteredMatches} />
+                </div>
+              </section>
+
+              <section className="nexus-grid-bot">
+                <div className="nexus-card" style={{ overflowX: 'auto' }}>
+                  <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 10 }}>
+                    Rendimiento por competencia
+                  </div>
+                  {stats.competitions.length === 0 ? (
+                    <div style={{ color: '#8f8fa3', fontSize: 13, padding: 18 }}>
+                      Sin datos aún. Registra tu primer partido.
+                    </div>
+                  ) : (
+                    <table className="nexus-table">
+                      <thead>
+                        <tr>
+                          <th>Competencia</th>
+                          <th>PJ</th>
+                          <th>G</th>
+                          <th>A</th>
+                          <th>Nota</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {stats.competitions.map((row) => (
+                          <tr key={row.comp}>
+                            <td style={{ fontWeight: 700 }}>{row.comp}</td>
+                            <td>{row.pj}</td>
+                            <td style={{ color: '#ff4b52', fontWeight: 700 }}>{row.g}</td>
+                            <td>{row.as}</td>
+                            <td>{(row.ratingSum / row.pj).toFixed(2)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+
+                <div id="nexus-log" className="nexus-card nexus-card-neon">
+                  <div style={{ fontSize: 13, fontWeight: 800, color: '#ff5c62', marginBottom: 10 }}>
+                    Registrar partido rápido
+                  </div>
+                  <form onSubmit={handleAddMatch} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                      <input
+                        type="date"
+                        className="nexus-input"
+                        value={date}
+                        onChange={(e) => setDate(e.target.value)}
+                      />
+                      <select
+                        className="nexus-select"
+                        value={venue}
+                        onChange={(e) => setVenue(e.target.value as Venue)}
+                      >
+                        <option value="Local">Local</option>
+                        <option value="Visita">Visita</option>
+                        <option value="Neutral">Neutral</option>
+                      </select>
+                    </div>
                     <input
                       type="text"
-                      value={season}
-                      onChange={(e) => setSeason(e.target.value)}
-                      className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white outline-none focus:border-[#CE1419]"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-400">Competencia</label>
-                    <input
-                      type="text"
-                      list="competitions-list"
+                      list="nexus-comps"
+                      className="nexus-input"
                       value={competition}
                       onChange={(e) => setCompetition(e.target.value)}
-                      className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white outline-none focus:border-[#CE1419]"
+                      placeholder="Competencia"
                     />
-                    <datalist id="competitions-list">
+                    <datalist id="nexus-comps">
                       {DEFAULT_COMPETITIONS.map((c) => (
                         <option key={c} value={c} />
                       ))}
                     </datalist>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-400">Condición</label>
-                    <select
-                      value={venue}
-                      onChange={(e) => setVenue(e.target.value as Venue)}
-                      className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white outline-none focus:border-[#CE1419]"
-                    >
-                      <option value="Local">Local</option>
-                      <option value="Visita">Visita</option>
-                      <option value="Neutral">Neutral</option>
-                    </select>
-                  </div>
+                    <input
+                      type="text"
+                      className="nexus-input"
+                      value={opponent}
+                      onChange={(e) => setOpponent(e.target.value)}
+                      placeholder="Rival (ej. River Plate, Real Madrid...)"
+                    />
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+                      <input
+                        type="number"
+                        min={0}
+                        className="nexus-input"
+                        placeholder="GF"
+                        title="Goles equipo"
+                        value={teamGoals}
+                        onChange={(e) => setTeamGoals(Number(e.target.value))}
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        className="nexus-input"
+                        placeholder="GC"
+                        title="Goles rival"
+                        value={opponentGoals}
+                        onChange={(e) => setOpponentGoals(Number(e.target.value))}
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        className="nexus-input"
+                        placeholder="G"
+                        title="Tus goles"
+                        value={goals}
+                        onChange={(e) => setGoals(Number(e.target.value))}
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        className="nexus-input"
+                        placeholder="A"
+                        title="Asistencias"
+                        value={assists}
+                        onChange={(e) => setAssists(Number(e.target.value))}
+                      />
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                      <input
+                        type="number"
+                        min={0}
+                        className="nexus-input"
+                        title="Amarillas"
+                        value={yellowCards}
+                        onChange={(e) => setYellowCards(Number(e.target.value))}
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        className="nexus-input"
+                        title="Rojas"
+                        value={redCards}
+                        onChange={(e) => setRedCards(Number(e.target.value))}
+                      />
+                      <input
+                        type="number"
+                        step="0.1"
+                        min={1}
+                        max={10}
+                        className="nexus-input"
+                        title="Valoración"
+                        value={rating}
+                        onChange={(e) => setRating(Number(e.target.value))}
+                      />
+                    </div>
+                    <button type="submit" className="nexus-btn-primary" disabled={!opponent.trim()}>
+                      Guardar partido
+                    </button>
+                  </form>
                 </div>
+              </section>
 
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-400">Rival</label>
-                  <OpponentPicker
-                    value={opponent}
-                    onChange={setOpponent}
-                    edition={activeCareer.edition}
-                    competitionCountry={
-                      competition === 'Liga Nacional' ? activeCareer.leagueCountry : competition
-                    }
-                    placeholder="Buscar rival del catálogo..."
-                  />
+              <section id="nexus-history" className="nexus-card" style={{ overflowX: 'auto' }}>
+                <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 10 }}>
+                  Historial de partidos ({filteredMatches.length})
                 </div>
-
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-                  <div>
-                    <label className="mb-1 block text-xs text-zinc-400">Goles Equipo</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={teamGoals}
-                      onChange={(e) => setTeamGoals(Number(e.target.value))}
-                      className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
-                    />
+                {filteredMatches.length === 0 ? (
+                  <div style={{ color: '#8f8fa3', fontSize: 13, padding: 14 }}>
+                    No hay partidos registrados con este filtro.
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs text-zinc-400">Goles Rival</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={opponentGoals}
-                      onChange={(e) => setOpponentGoals(Number(e.target.value))}
-                      className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs text-zinc-400">Tus Goles</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={goals}
-                      onChange={(e) => setGoals(Number(e.target.value))}
-                      className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs text-zinc-400">Asistencias</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={assists}
-                      onChange={(e) => setAssists(Number(e.target.value))}
-                      className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs text-zinc-400">Amarillas</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={yellowCards}
-                      onChange={(e) => setYellowCards(Number(e.target.value))}
-                      className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs text-zinc-400">Rojas</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={redCards}
-                      onChange={(e) => setRedCards(Number(e.target.value))}
-                      className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs text-zinc-400">Nota</label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min={1}
-                      max={10}
-                      value={rating}
-                      onChange={(e) => setRating(Number(e.target.value))}
-                      className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={!opponent.trim()}
-                    className="neon-btn-red rounded-xl px-6 py-2.5 text-sm font-bold text-white disabled:opacity-40"
-                  >
-                    Guardar partido
-                  </button>
-                </div>
-              </form>
-            </section>
-
-            {/* Historial */}
-            <section className="neon-panel overflow-hidden rounded-2xl">
-              <div className="border-b border-zinc-800/90 px-5 py-3">
-                <h2 className="text-sm font-extrabold uppercase tracking-wider text-zinc-200">
-                  Historial de partidos ({visibleMatches.length})
-                </h2>
-              </div>
-              {visibleMatches.length === 0 ? (
-                <p className="p-8 text-center text-sm text-zinc-500">
-                  Aún no hay partidos en esta carrera.
-                </p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-black/60 text-[11px] uppercase text-zinc-400">
+                ) : (
+                  <table className="nexus-table">
+                    <thead>
                       <tr>
-                        <th className="px-4 py-2.5">Fecha</th>
-                        <th className="px-4 py-2.5">Rival</th>
-                        <th className="px-4 py-2.5">Competencia</th>
-                        <th className="px-4 py-2.5 text-center">Resultado</th>
-                        <th className="px-4 py-2.5 text-center">G / A</th>
-                        <th className="px-4 py-2.5 text-center">Nota</th>
-                        <th className="px-4 py-2.5 text-right">Acción</th>
+                        <th>Fecha</th>
+                        <th>Rival</th>
+                        <th>Competencia</th>
+                        <th>Resultado</th>
+                        <th>G / A</th>
+                        <th>Nota</th>
+                        <th style={{ textAlign: 'right' }}>Acción</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-zinc-800/70">
-                      {visibleMatches.map((m) => {
-                        const r = getMatchResult(m.teamGoals, m.opponentGoals);
-                        const badge =
-                          r === 'V'
-                            ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                            : r === 'E'
-                              ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                              : 'bg-[#CE1419]/20 text-[#ff6b70] border border-[#CE1419]/40';
+                    <tbody>
+                      {filteredMatches.map((m) => {
+                        const r = matchResult(m.teamGoals, m.opponentGoals);
                         return (
-                          <tr key={m.id} className="hover:bg-white/[0.02]">
-                            <td className="px-4 py-2.5 text-xs text-zinc-400">{m.date}</td>
-                            <td className="px-4 py-2.5 font-semibold text-white">
-                              {m.opponent}{' '}
-                              <span className="text-[11px] text-zinc-500">({m.venue})</span>
-                            </td>
-                            <td className="px-4 py-2.5 text-xs text-zinc-300">{m.competition}</td>
-                            <td className="px-4 py-2.5 text-center">
-                              <span className={`rounded px-2 py-0.5 text-xs font-bold ${badge}`}>
+                          <tr key={m.id}>
+                            <td style={{ color: '#9a9aa8' }}>{m.date}</td>
+                            <td style={{ fontWeight: 700 }}>{m.opponent}</td>
+                            <td>{m.competition}</td>
+                            <td>
+                              <span
+                                style={{
+                                  padding: '2px 8px',
+                                  borderRadius: 6,
+                                  fontSize: 11,
+                                  fontWeight: 800,
+                                  background:
+                                    r === 'V'
+                                      ? 'rgba(34,197,94,0.16)'
+                                      : r === 'E'
+                                        ? 'rgba(245,158,11,0.16)'
+                                        : 'rgba(206,20,25,0.22)',
+                                  color:
+                                    r === 'V' ? '#4ade80' : r === 'E' ? '#fbbf24' : '#ff6b70',
+                                }}
+                              >
                                 {r} {m.teamGoals}-{m.opponentGoals}
                               </span>
                             </td>
-                            <td className="px-4 py-2.5 text-center text-xs">
+                            <td>
                               {m.goals} / {m.assists}
                             </td>
-                            <td className="px-4 py-2.5 text-center text-xs font-bold">
-                              {m.rating.toFixed(1)}
-                            </td>
-                            <td className="px-4 py-2.5 text-right">
+                            <td style={{ fontWeight: 700 }}>{m.rating.toFixed(1)}</td>
+                            <td style={{ textAlign: 'right' }}>
                               <button
                                 type="button"
+                                className="nexus-btn-ghost"
                                 onClick={() => handleDeleteMatch(m.id)}
-                                className="text-xs text-zinc-500 hover:text-[#ff484e]"
                               >
                                 Eliminar
                               </button>
@@ -810,36 +1143,30 @@ export function App() {
                       })}
                     </tbody>
                   </table>
-                </div>
-              )}
-            </section>
-          </main>
-        )
-      )}
+                )}
+              </section>
+            </main>
+          )
+        )}
+      </div>
 
-      {/* Modal Crear Carrera */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="neon-panel w-full max-w-lg rounded-2xl p-6">
-            <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
-              <h2 className="text-lg font-black text-white">Nueva Carrera</h2>
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(false)}
-                className="text-sm text-zinc-400 hover:text-white"
-              >
+      {showCreate && (
+        <div className="nexus-modal-backdrop">
+          <div className="nexus-card nexus-card-neon" style={{ width: '100%', maxWidth: 490 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <h2 style={{ margin: 0, fontSize: 18, fontWeight: 900 }}>Nueva Carrera</h2>
+              <button type="button" className="nexus-btn-ghost" onClick={() => setShowCreate(false)}>
                 ✕
               </button>
             </div>
-
-            <form onSubmit={handleCreateCareer} className="mt-4 space-y-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <form onSubmit={handleCreateCareer} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div>
-                  <label className="mb-1 block text-xs text-zinc-400">Edición EA FC</label>
+                  <label style={{ fontSize: 11, color: '#9a9aa8' }}>Edición EA FC</label>
                   <select
+                    className="nexus-select"
                     value={careerEdition}
                     onChange={(e) => setCareerEdition(e.target.value as GameEdition)}
-                    className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
                   >
                     {GAME_EDITIONS.map((ed) => (
                       <option key={ed.id} value={ed.id}>
@@ -849,80 +1176,64 @@ export function App() {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-zinc-400">Modo</label>
+                  <label style={{ fontSize: 11, color: '#9a9aa8' }}>Modo</label>
                   <select
+                    className="nexus-select"
                     value={careerMode}
                     onChange={(e) => setCareerMode(e.target.value as CareerMode)}
-                    className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
                   >
-                    <option value="Mánager">Mánager</option>
+                    <option value="Entrenador">Entrenador</option>
                     <option value="Jugador">Jugador</option>
                   </select>
                 </div>
               </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 0.8fr', gap: 10 }}>
                 <div>
-                  <label className="mb-1 block text-xs text-zinc-400">Nombre de la partida</label>
+                  <label style={{ fontSize: 11, color: '#9a9aa8' }}>Nombre de partida</label>
                   <input
-                    type="text"
+                    className="nexus-input"
                     value={careerName}
                     onChange={(e) => setCareerName(e.target.value)}
-                    placeholder="Ej: Camino a la Libertadores"
-                    className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
+                    placeholder="Ej: Proyecto Libertadores"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-zinc-400">Temporada inicial</label>
+                  <label style={{ fontSize: 11, color: '#9a9aa8' }}>Temporada</label>
                   <input
-                    type="text"
-                    value={careerStartSeason}
-                    onChange={(e) => setCareerStartSeason(e.target.value)}
-                    placeholder="2026/27"
-                    className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
+                    className="nexus-input"
+                    value={careerSeason}
+                    onChange={(e) => setCareerSeason(e.target.value)}
                   />
                 </div>
               </div>
-
               <div>
-                <label className="mb-1 block text-xs text-zinc-400">País / Liga base</label>
+                <label style={{ fontSize: 11, color: '#9a9aa8' }}>País / Liga base</label>
                 <select
+                  className="nexus-select"
                   value={careerCountry}
                   onChange={(e) => setCareerCountry(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
                 >
-                  {COUNTRIES_FOR_FILTER.map((c) => (
+                  {COUNTRIES.map((c) => (
                     <option key={c || 'global'} value={c}>
                       {c || 'Global / Multiliga'}
                     </option>
                   ))}
                 </select>
               </div>
-
               <div>
-                <label className="mb-1 block text-xs text-zinc-400">Tu equipo</label>
-                <OpponentPicker
+                <label style={{ fontSize: 11, color: '#9a9aa8' }}>Tu club</label>
+                <input
+                  className="nexus-input"
                   value={careerClub}
-                  onChange={setCareerClub}
-                  edition={careerEdition}
-                  competitionCountry={careerCountry}
-                  placeholder="Busca o escribe tu club..."
+                  onChange={(e) => setCareerClub(e.target.value)}
+                  placeholder="Ej: Colo-Colo, Boca Juniors, AC Milan..."
                 />
               </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="rounded-xl border border-zinc-700 px-4 py-2 text-xs font-semibold text-zinc-300"
-                >
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+                <button type="button" className="nexus-btn-ghost" onClick={() => setShowCreate(false)}>
                   Cancelar
                 </button>
-                <button
-                  type="submit"
-                  disabled={!careerClub.trim()}
-                  className="neon-btn-red rounded-xl px-5 py-2 text-xs font-bold text-white disabled:opacity-40"
-                >
+                <button type="submit" className="nexus-btn-primary" disabled={!careerClub.trim()}>
                   Crear y entrar
                 </button>
               </div>
