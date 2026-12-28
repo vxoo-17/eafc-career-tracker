@@ -1,168 +1,226 @@
 import React, { useMemo, useState } from 'react';
-import { Search, ChevronDown } from 'lucide-react';
 import {
-  FC24_TEAMS_BY_COUNTRY,
-  isInternationalCompetition,
-  normalizeCountryName,
+  getTeamsByEdition,
+  type CountryTeams,
+  type GameEdition,
 } from '../data/teams';
 
 interface OpponentPickerProps {
   value: string;
   onChange: (team: string) => void;
-  competition: string;
-  clubCountry?: string;
-  styles: Record<string, React.CSSProperties>;
+  edition?: GameEdition;
+  /** País de la competencia para filtrar (ej: "Argentina", "Inglaterra"). Si es vacío o internacional, busca globalmente. */
+  competitionCountry?: string;
+  placeholder?: string;
+  className?: string;
 }
 
-export function OpponentPicker({
+function normalizeText(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+export const OpponentPicker: React.FC<OpponentPickerProps> = ({
   value,
   onChange,
-  competition,
-  clubCountry,
-  styles,
-}: OpponentPickerProps) {
+  edition = 'FC27',
+  competitionCountry,
+  placeholder = 'Buscar rival...',
+  className = '',
+}) => {
   const [open, setOpen] = useState(false);
-  const [selectedCountry, setSelectedCountry] = useState<string>('all');
+  const [search, setSearch] = useState('');
 
-  const isIntl = isInternationalCompetition(competition);
-  const normalizedClubCountry = normalizeCountryName(clubCountry);
+  const allCountries = useMemo(() => getTeamsByEdition(edition), [edition]);
 
-  const availableCountries = useMemo(() => {
-    if (isIntl) return FC24_TEAMS_BY_COUNTRY;
-    const match = FC24_TEAMS_BY_COUNTRY.filter(
-      (c) => c.country.toLowerCase() === normalizedClubCountry.toLowerCase()
-    );
-    return match.length > 0 ? match : FC24_TEAMS_BY_COUNTRY;
-  }, [isIntl, normalizedClubCountry]);
+  // Determinar si la competencia es nacional o internacional
+  const filteredGroups = useMemo<CountryTeams[]>(() => {
+    const query = normalizeText(search);
+    const targetCountry = competitionCountry
+      ? normalizeText(competitionCountry)
+      : '';
 
-  const filteredGroups = useMemo(() => {
-    const query = value.trim().toLowerCase();
-    return availableCountries
-      .filter((group) => !isIntl || selectedCountry === 'all' || group.country === selectedCountry)
-      .map((group) => ({
-        ...group,
-        teams: query
-          ? group.teams.filter((t) => t.toLowerCase().includes(query))
-          : group.teams,
-      }))
-      .filter((group) => group.teams.length > 0);
-  }, [availableCountries, isIntl, selectedCountry, value]);
+    const isInternational =
+      !targetCountry ||
+      targetCountry.includes('champions') ||
+      targetCountry.includes('europa') ||
+      targetCountry.includes('conference') ||
+      targetCountry.includes('libertadores') ||
+      targetCountry.includes('sudamericana') ||
+      targetCountry.includes('conmebol') ||
+      targetCountry.includes('mundial') ||
+      targetCountry.includes('internacional') ||
+      targetCountry.includes('amistoso');
+
+    const baseCountries = isInternational
+      ? allCountries
+      : allCountries.filter((c) => {
+          const cNorm = normalizeText(c.country);
+          return cNorm === targetCountry || cNorm.includes(targetCountry);
+        });
+
+    // Si el país exacto no se encuentra en el catálogo, caemos a búsqueda global
+    const source = baseCountries.length > 0 ? baseCountries : allCountries;
+
+    if (!query) {
+      return source;
+    }
+
+    return source
+      .map((countryBlock) => {
+        const countryMatches = normalizeText(countryBlock.country).includes(query);
+
+        const matchingLeagues = countryBlock.leagues
+          .map((lg) => {
+            const leagueMatches = normalizeText(lg.league).includes(query);
+            const matchingTeams =
+              countryMatches || leagueMatches
+                ? lg.teams
+                : lg.teams.filter((t) => normalizeText(t).includes(query));
+
+            return {
+              ...lg,
+              teams: matchingTeams,
+            };
+          })
+          .filter((lg) => lg.teams.length > 0);
+
+        return {
+          ...countryBlock,
+          leagues: matchingLeagues,
+        };
+      })
+      .filter((c) => c.leagues.length > 0);
+  }, [allCountries, competitionCountry, search]);
+
+  const totalMatches = useMemo(
+    () =>
+      filteredGroups.reduce(
+        (acc, c) => acc + c.leagues.reduce((lAcc, l) => lAcc + l.teams.length, 0),
+        0
+      ),
+    [filteredGroups]
+  );
+
+  const handleSelect = (team: string) => {
+    onChange(team);
+    setSearch('');
+    setOpen(false);
+  };
 
   return (
-    <div style={{ position: 'relative', width: '100%' }}>
-      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-        <Search
-          size={14}
-          color="#9ca3af"
-          style={{ position: 'absolute', left: 9, pointerEvents: 'none' }}
-        />
+    <div className={`relative w-full ${className}`}>
+      {/* Campo principal / trigger */}
+      <div className="flex items-center gap-2">
         <input
-          style={{ ...styles.input, paddingLeft: 28, paddingRight: 28 }}
-          placeholder={
-            isIntl
-              ? 'Buscar rival (todos los países)...'
-              : `Buscar rival (${normalizedClubCountry || 'tu país'})...`
-          }
-          required
-          value={value}
+          type="text"
+          value={open ? search : value}
+          placeholder={value || placeholder}
           onFocus={() => setOpen(true)}
-          onBlur={() => setTimeout(() => setOpen(false), 180)}
           onChange={(e) => {
+            setSearch(e.target.value);
             onChange(e.target.value);
-            setOpen(true);
+            if (!open) setOpen(true);
           }}
+          className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
         />
-        <ChevronDown
-          size={14}
-          color="#9ca3af"
-          onClick={() => setOpen((o) => !o)}
-          style={{ position: 'absolute', right: 8, cursor: 'pointer' }}
-        />
+        {value && (
+          <button
+            type="button"
+            onClick={() => {
+              onChange('');
+              setSearch('');
+            }}
+            className="rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-2 text-xs text-zinc-300 hover:bg-zinc-700"
+            title="Limpiar rival"
+          >
+            ✕
+          </button>
+        )}
       </div>
 
+      {/* Dropdown */}
       {open && (
-        <div
-          style={{
-            position: 'absolute',
-            top: 'calc(100% + 4px)',
-            left: 0,
-            right: 0,
-            backgroundColor: '#14141c',
-            border: '1px solid #303044',
-            borderRadius: 8,
-            maxHeight: 280,
-            overflowY: 'auto',
-            zIndex: 50,
-            padding: 8,
-            boxShadow: '0 10px 25px rgba(0,0,0,0.55)',
-          }}
-        >
-          {isIntl && (
-            <div style={{ marginBottom: 8 }}>
-              <select
-                style={{ ...styles.input, padding: '5px 8px', fontSize: 12 }}
-                value={selectedCountry}
-                onMouseDown={(e) => e.stopPropagation()}
-                onChange={(e) => setSelectedCountry(e.target.value)}
-              >
-                <option value="all">Todos los países (internacional)</option>
-                {FC24_TEAMS_BY_COUNTRY.map((c) => (
-                  <option key={c.country} value={c.country}>
-                    {c.country} ({c.teams.length})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+        <>
+          {/* Backdrop invisible para cerrar al hacer clic afuera */}
+          <div
+            className="fixed inset-0 z-40"
+            onClick={() => setOpen(false)}
+          />
 
-          {filteredGroups.length === 0 ? (
-            <div style={{ fontSize: 12, color: '#9ca3af', padding: 6 }}>
-              No encontrado. Puedes dejar escrito <strong>&quot;{value}&quot;</strong>.
+          <div className="absolute left-0 right-0 z-50 mt-1 max-h-72 overflow-y-auto rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
+            <div className="sticky top-0 flex items-center justify-between border-b border-zinc-800 bg-zinc-950/95 px-3 py-1.5 text-[11px] text-zinc-400 backdrop-blur">
+              <span>
+                {edition.replace('FC', 'EA FC ')} • {totalMatches} equipo
+                {totalMatches === 1 ? '' : 's'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="text-zinc-400 hover:text-zinc-200"
+              >
+                Cerrar
+              </button>
             </div>
-          ) : (
-            filteredGroups.map((group) => (
-              <div key={group.country} style={{ marginBottom: 8 }}>
-                <div
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 700,
-                    color: '#CE1419',
-                    textTransform: 'uppercase',
-                    padding: '4px 6px',
-                  }}
-                >
-                  {group.country}
-                </div>
-                {group.teams.map((team) => (
+
+            {filteredGroups.length === 0 ? (
+              <div className="p-3 text-center text-xs text-zinc-400">
+                No se encontró &quot;{search}&quot; en {edition.replace('FC', 'EA FC ')}.
+                {search.trim() && (
                   <button
-                    key={`${group.country}-${team}`}
                     type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      onChange(team);
-                      setOpen(false);
-                    }}
-                    style={{
-                      display: 'block',
-                      width: '100%',
-                      textAlign: 'left',
-                      backgroundColor: 'transparent',
-                      color: '#f3f4f6',
-                      border: 'none',
-                      borderRadius: 4,
-                      padding: '6px 8px',
-                      fontSize: 13,
-                      cursor: 'pointer',
-                    }}
+                    onClick={() => handleSelect(search.trim())}
+                    className="mt-2 block w-full rounded bg-emerald-600/20 px-2 py-1.5 text-emerald-400 hover:bg-emerald-600/30"
                   >
-                    {team}
+                    Usar &quot;{search.trim()}&quot; igualmente
                   </button>
-                ))}
+                )}
               </div>
-            ))
-          )}
-        </div>
+            ) : (
+              filteredGroups.map((countryBlock) => (
+                <div key={countryBlock.country} className="border-b border-zinc-800/60 last:border-b-0">
+                  <div className="bg-zinc-950/60 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                    {countryBlock.flag} {countryBlock.country}
+                  </div>
+                  {countryBlock.leagues.map((lg) => (
+                    <div key={`${countryBlock.country}-${lg.league}`}>
+                      <div className="px-3 py-0.5 text-[10px] font-medium text-emerald-500/80">
+                        {lg.league}
+                      </div>
+                      <ul className="py-0.5">
+                        {lg.teams.map((team) => {
+                          const isSelected = team === value;
+                          return (
+                            <li key={`${countryBlock.country}-${lg.league}-${team}`}>
+                              <button
+                                type="button"
+                                onClick={() => handleSelect(team)}
+                                className={`flex w-full items-center justify-between px-3 py-1.5 text-left text-sm transition-colors ${
+                                  isSelected
+                                    ? 'bg-emerald-600/25 font-medium text-emerald-300'
+                                    : 'text-zinc-200 hover:bg-zinc-800'
+                                }`}
+                              >
+                                <span>{team}</span>
+                                {isSelected && <span className="text-xs">✓</span>}
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              ))
+            )}
+          </div>
+        </>
       )}
     </div>
   );
-}
+};
+
+export default OpponentPicker;
