@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import * as teamsModule from './data/teams';
 
 type GameEdition = 'FC24' | 'FC25' | 'FC26' | 'FC27';
 type Venue = 'Local' | 'Visita' | 'Neutral';
@@ -79,6 +80,37 @@ const COUNTRIES = [
   'Brasil',
   'Chile',
   'Colombia',
+];
+
+const FALLBACK_CLUBS = [
+  'Colo-Colo',
+  'Universidad de Chile',
+  'Universidad Católica',
+  'Boca Juniors',
+  'River Plate',
+  'Racing Club',
+  'Independiente',
+  'Flamengo',
+  'Palmeiras',
+  'Corinthians',
+  'São Paulo',
+  'Real Madrid',
+  'FC Barcelona',
+  'Atlético de Madrid',
+  'AC Milan',
+  'Inter de Milán',
+  'Juventus',
+  'AS Roma',
+  'Napoli',
+  'Manchester City',
+  'Arsenal',
+  'Liverpool',
+  'Manchester United',
+  'Chelsea',
+  'Tottenham',
+  'Bayern Múnich',
+  'Borussia Dortmund',
+  'PSG',
 ];
 
 function todayISO(): string {
@@ -331,6 +363,32 @@ export function App() {
   const [seasonFilter, setSeasonFilter] = useState('ALL');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const CLUB_OPTIONS: string[] = useMemo(() => {
+    const mod = teamsModule as Record<string, unknown>;
+    const rawList =
+      (Array.isArray(mod.TEAMS) && mod.TEAMS) ||
+      (Array.isArray(mod.CLUBS) && mod.CLUBS) ||
+      (Array.isArray(mod.default) && mod.default) ||
+      [];
+
+    const names = rawList
+      .map((item) => {
+        if (typeof item === 'string') return item.trim();
+        if (item && typeof item === 'object') {
+          const obj = item as Record<string, unknown>;
+          return String(obj.name ?? obj.club ?? obj.team ?? '').trim();
+        }
+        return '';
+      })
+      .filter(Boolean);
+
+    if (names.length > 0) {
+      return Array.from(new Set(names)).sort((a, b) => a.localeCompare(b, 'es'));
+    }
+
+    return [...FALLBACK_CLUBS].sort((a, b) => a.localeCompare(b, 'es'));
+  }, []);
 
   useEffect(() => {
     try {
@@ -983,26 +1041,50 @@ export function App() {
                         <option value="Neutral">Neutral</option>
                       </select>
                     </div>
-                    <input
-                      type="text"
-                      list="nexus-comps"
-                      className="nexus-input"
+
+                    <select
+                      className="nexus-select"
                       value={competition}
                       onChange={(e) => setCompetition(e.target.value)}
-                      placeholder="Competencia"
-                    />
-                    <datalist id="nexus-comps">
+                    >
                       {DEFAULT_COMPETITIONS.map((c) => (
-                        <option key={c} value={c} />
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 155px', gap: 8 }}>
+                      <input
+                        type="text"
+                        list="nexus-teams-opponent"
+                        className="nexus-input"
+                        value={opponent}
+                        onChange={(e) => setOpponent(e.target.value)}
+                        placeholder="Rival (escribe o elige...)"
+                      />
+                      <select
+                        className="nexus-select"
+                        value={CLUB_OPTIONS.includes(opponent) ? opponent : ''}
+                        onChange={(e) => {
+                          if (e.target.value) setOpponent(e.target.value);
+                        }}
+                        aria-label="Elegir rival"
+                      >
+                        <option value="">Elegir club...</option>
+                        {CLUB_OPTIONS.map((team) => (
+                          <option key={team} value={team}>
+                            {team}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <datalist id="nexus-teams-opponent">
+                      {CLUB_OPTIONS.map((team) => (
+                        <option key={team} value={team} />
                       ))}
                     </datalist>
-                    <input
-                      type="text"
-                      className="nexus-input"
-                      value={opponent}
-                      onChange={(e) => setOpponent(e.target.value)}
-                      placeholder="Rival (ej. River Plate, Real Madrid...)"
-                    />
+
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
                       <input
                         type="number"
@@ -1222,12 +1304,34 @@ export function App() {
               </div>
               <div>
                 <label style={{ fontSize: 11, color: '#9a9aa8' }}>Tu club</label>
-                <input
-                  className="nexus-input"
-                  value={careerClub}
-                  onChange={(e) => setCareerClub(e.target.value)}
-                  placeholder="Ej: Colo-Colo, Boca Juniors, AC Milan..."
-                />
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 175px', gap: 8 }}>
+                  <input
+                    list="nexus-teams-club"
+                    className="nexus-input"
+                    value={careerClub}
+                    onChange={(e) => setCareerClub(e.target.value)}
+                    placeholder="Escribe o elige tu club..."
+                  />
+                  <select
+                    className="nexus-select"
+                    value={CLUB_OPTIONS.includes(careerClub) ? careerClub : ''}
+                    onChange={(e) => {
+                      if (e.target.value) setCareerClub(e.target.value);
+                    }}
+                  >
+                    <option value="">Elegir club...</option>
+                    {CLUB_OPTIONS.map((team) => (
+                      <option key={team} value={team}>
+                        {team}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <datalist id="nexus-teams-club">
+                  {CLUB_OPTIONS.map((team) => (
+                    <option key={team} value={team} />
+                  ))}
+                </datalist>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
                 <button type="button" className="nexus-btn-ghost" onClick={() => setShowCreate(false)}>
