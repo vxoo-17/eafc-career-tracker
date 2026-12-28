@@ -308,6 +308,14 @@ function loadPayload(): StoragePayload {
   return { careers: [], activeCareerId: null };
 }
 
+function FieldLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <span style={{ fontSize: 10, color: '#9a9aa8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+      {children}
+    </span>
+  );
+}
+
 function RadarChart({ values }: { values: [number, number, number, number, number, number] }) {
   const labels = ['GOL', 'ASI', 'DEF', 'RIT', 'NOT', 'G+A'];
   const cx = 135;
@@ -514,7 +522,6 @@ export function App() {
   const [finalOpponent, setFinalOpponent] = useState('');
   const [finalGF, setFinalGF] = useState(2);
   const [finalGC, setFinalGC] = useState(1);
-  const [finalNote, setFinalNote] = useState('');
 
   // Formulario traspasos / historial de clubes
   const [stintClub, setStintClub] = useState('');
@@ -534,7 +541,6 @@ export function App() {
   const [squadPos, setSquadPos] = useState('DC');
   const [squadOvr, setSquadOvr] = useState(80);
   const [squadStatus, setSquadStatus] = useState<SquadStatus>('Titular');
-  const [squadNote, setSquadNote] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -569,6 +575,8 @@ export function App() {
     () => payload.careers.find((c) => c.id === payload.activeCareerId) ?? null,
     [payload]
   );
+
+  const isPlayerMode = activeCareer?.mode === 'Jugador';
 
   const stints = useMemo(() => activeCareer?.stints ?? [], [activeCareer]);
   const trophies = useMemo(() => activeCareer?.trophies ?? [], [activeCareer]);
@@ -905,7 +913,6 @@ export function App() {
       teamGoals: gf,
       opponentGoals: gc,
       won: gf >= gc,
-      note: finalNote.trim() || undefined,
     };
     setPayload((prev) => ({
       ...prev,
@@ -914,7 +921,6 @@ export function App() {
       ),
     }));
     setFinalOpponent('');
-    setFinalNote('');
   };
 
   const handleDeleteFinal = (id: string) => {
@@ -1017,7 +1023,6 @@ export function App() {
       ovr: Math.min(99, Math.max(45, Number(squadOvr) || 75)),
       status: squadStatus,
       club: clubFilter !== 'ALL' ? clubFilter : activeCareer.club,
-      note: squadNote.trim() || undefined,
     };
     setPayload((prev) => ({
       ...prev,
@@ -1028,7 +1033,6 @@ export function App() {
       ),
     }));
     setSquadName('');
-    setSquadNote('');
   };
 
   const handleUpdateBoard = (patch: Partial<BoardObjectives>) => {
@@ -1349,7 +1353,7 @@ export function App() {
           {activeCareer && (
             <>
               <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.12em', color: '#6e6e82', padding: '10px 10px 4px' }}>
-                {activeCareer.club}
+                {activeCareer.club} · {activeCareer.mode}
               </div>
               <button type="button" className={`nexus-nav-item ${view === 'dashboard' && tab === 'overview' ? 'active' : ''}`} onClick={() => { setView('dashboard'); setTab('overview'); }}>
                 <span>Dashboard</span>
@@ -1370,13 +1374,15 @@ export function App() {
                 <span style={{ fontSize: 11 }}>{trophies.length + awards.length}</span>
               </button>
               <button type="button" className={`nexus-nav-item ${view === 'dashboard' && tab === 'squad' ? 'active' : ''}`} onClick={() => { setView('dashboard'); setTab('squad'); scrollToSection('nexus-squad'); }}>
-                <span>Plantilla y clubes</span>
-                <span style={{ fontSize: 11 }}>{squad.length}</span>
+                <span>{isPlayerMode ? 'Clubes y goleadores' : 'Plantilla y clubes'}</span>
+                <span style={{ fontSize: 11 }}>{stints.length}</span>
               </button>
-              <button type="button" className={`nexus-nav-item ${view === 'dashboard' && tab === 'board' ? 'active' : ''}`} onClick={() => { setView('dashboard'); setTab('board'); scrollToSection('nexus-board'); }}>
-                <span>Directiva</span>
-                <span style={{ fontSize: 11 }}>{board.contractSeasonsLeft}a</span>
-              </button>
+              {!isPlayerMode && (
+                <button type="button" className={`nexus-nav-item ${view === 'dashboard' && tab === 'board' ? 'active' : ''}`} onClick={() => { setView('dashboard'); setTab('board'); scrollToSection('nexus-board'); }}>
+                  <span>Directiva</span>
+                  <span style={{ fontSize: 11 }}>{board.contractSeasonsLeft}a</span>
+                </button>
+              )}
               <button type="button" className={`nexus-nav-item ${view === 'dashboard' && tab === 'records' ? 'active' : ''}`} onClick={() => { setView('dashboard'); setTab('records'); scrollToSection('nexus-records'); }}>
                 <span>Récords y disciplina</span>
               </button>
@@ -1485,7 +1491,9 @@ export function App() {
                     </div>
                     <div style={{ fontSize: 24, fontWeight: 900, marginTop: 4 }}>{clubFilter === 'ALL' ? activeCareer.club : clubFilter}</div>
                     <div style={{ fontSize: 12, color: '#9a9aa8', marginTop: 2 }}>
-                      {activeCareer.name} · Contrato: {board.contractSeasonsLeft} temp. · {activeCareer.startSeason}
+                      {activeCareer.name}
+                      {!isPlayerMode ? ` · Contrato: ${board.contractSeasonsLeft} temp.` : ''}
+                      {` · ${activeCareer.startSeason}`}
                     </div>
                   </div>
                   <div style={{ textAlign: 'right' }}>
@@ -1593,45 +1601,66 @@ export function App() {
                   </div>
                   <form onSubmit={handleAddOrUpdateMatch} style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
-                      <input type="date" className="nexus-input" value={date} onChange={(e) => setDate(e.target.value)} />
-                      <input className="nexus-input" placeholder="Temporada" value={season} onChange={(e) => setSeason(e.target.value)} />
-                      <select className="nexus-select" value={matchClub || activeCareer.club} onChange={(e) => setMatchClub(e.target.value)}>
-                        {knownClubs.map((cl) => (
-                          <option key={cl} value={cl}>{cl}</option>
-                        ))}
-                      </select>
+                      <div>
+                        <FieldLabel>Fecha</FieldLabel>
+                        <input type="date" className="nexus-input" value={date} onChange={(e) => setDate(e.target.value)} />
+                      </div>
+                      <div>
+                        <FieldLabel>Temporada</FieldLabel>
+                        <input className="nexus-input" placeholder="2026/27" value={season} onChange={(e) => setSeason(e.target.value)} />
+                      </div>
+                      <div>
+                        <FieldLabel>Club</FieldLabel>
+                        <select className="nexus-select" value={matchClub || activeCareer.club} onChange={(e) => setMatchClub(e.target.value)}>
+                          {knownClubs.map((cl) => (
+                            <option key={cl} value={cl}>{cl}</option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
-                      <select
-                        className="nexus-select"
-                        value={competition}
-                        onChange={(e) => { setCompetition(e.target.value); setOpponent(''); }}
-                      >
-                        {availableCompetitions.map((c) => (
-                          <option key={c} value={c}>{c}</option>
-                        ))}
-                      </select>
-                      <select className="nexus-select" value={venue} onChange={(e) => setVenue(e.target.value as Venue)}>
-                        <option value="Local">Local</option>
-                        <option value="Visita">Visita</option>
-                        <option value="Neutral">Neutral</option>
-                      </select>
-                      <select className="nexus-select" value={decideBy} onChange={(e) => setDecideBy(e.target.value as DecideBy)}>
-                        <option value="Reglamentario">90 min</option>
-                        <option value="Prórroga">Prórroga</option>
-                        <option value="Penales">Penales</option>
-                      </select>
+                      <div>
+                        <FieldLabel>Competencia</FieldLabel>
+                        <select
+                          className="nexus-select"
+                          value={competition}
+                          onChange={(e) => { setCompetition(e.target.value); setOpponent(''); }}
+                        >
+                          {availableCompetitions.map((c) => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <FieldLabel>Condición</FieldLabel>
+                        <select className="nexus-select" value={venue} onChange={(e) => setVenue(e.target.value as Venue)}>
+                          <option value="Local">Local</option>
+                          <option value="Visita">Visita</option>
+                          <option value="Neutral">Neutral</option>
+                        </select>
+                      </div>
+                      <div>
+                        <FieldLabel>Definición</FieldLabel>
+                        <select className="nexus-select" value={decideBy} onChange={(e) => setDecideBy(e.target.value as DecideBy)}>
+                          <option value="Reglamentario">90 min</option>
+                          <option value="Prórroga">Prórroga</option>
+                          <option value="Penales">Penales</option>
+                        </select>
+                      </div>
                     </div>
 
-                    <select className="nexus-select" value={opponent} onChange={(e) => setOpponent(e.target.value)} aria-label="Rival">
-                      <option value="">Selecciona rival ({opponentsForMatch.length})...</option>
-                      {opponentsForMatch.map((team) => (
-                        <option key={`${team.country}-${team.league}-${team.name}`} value={team.name}>
-                          {team.name} — {team.league}
-                        </option>
-                      ))}
-                    </select>
+                    <div>
+                      <FieldLabel>Rival</FieldLabel>
+                      <select className="nexus-select" value={opponent} onChange={(e) => setOpponent(e.target.value)} aria-label="Rival">
+                        <option value="">Selecciona rival ({opponentsForMatch.length})...</option>
+                        {opponentsForMatch.map((team) => (
+                          <option key={`${team.country}-${team.league}-${team.name}`} value={team.name}>
+                            {team.name} — {team.league}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
                       <button type="button" className="nexus-btn-ghost" style={{ padding: '4px 6px', fontSize: 11 }} onClick={() => setTeamGoals((v) => v + 1)}>+1 GF ({teamGoals})</button>
@@ -1641,30 +1670,69 @@ export function App() {
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
-                      <input type="number" min={0} className="nexus-input" placeholder="GF" value={teamGoals} onChange={(e) => setTeamGoals(Number(e.target.value))} />
-                      <input type="number" min={0} className="nexus-input" placeholder="GC" value={opponentGoals} onChange={(e) => setOpponentGoals(Number(e.target.value))} />
-                      <input type="number" min={0} className="nexus-input" placeholder="G" value={goals} onChange={(e) => setGoals(Number(e.target.value))} />
-                      <input type="number" min={0} className="nexus-input" placeholder="A" value={assists} onChange={(e) => setAssists(Number(e.target.value))} />
+                      <div>
+                        <FieldLabel>GF (equipo)</FieldLabel>
+                        <input type="number" min={0} className="nexus-input" value={teamGoals} onChange={(e) => setTeamGoals(Number(e.target.value))} />
+                      </div>
+                      <div>
+                        <FieldLabel>GC (rival)</FieldLabel>
+                        <input type="number" min={0} className="nexus-input" value={opponentGoals} onChange={(e) => setOpponentGoals(Number(e.target.value))} />
+                      </div>
+                      <div>
+                        <FieldLabel>Goles</FieldLabel>
+                        <input type="number" min={0} className="nexus-input" value={goals} onChange={(e) => setGoals(Number(e.target.value))} />
+                      </div>
+                      <div>
+                        <FieldLabel>Asistencias</FieldLabel>
+                        <input type="number" min={0} className="nexus-input" value={assists} onChange={(e) => setAssists(Number(e.target.value))} />
+                      </div>
                     </div>
 
                     {decideBy === 'Penales' && (
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                        <input type="number" min={0} className="nexus-input" placeholder="Penales propios" value={penaltyTeamGoals} onChange={(e) => setPenaltyTeamGoals(Number(e.target.value))} />
-                        <input type="number" min={0} className="nexus-input" placeholder="Penales rival" value={penaltyOppGoals} onChange={(e) => setPenaltyOppGoals(Number(e.target.value))} />
+                        <div>
+                          <FieldLabel>Penales propios</FieldLabel>
+                          <input type="number" min={0} className="nexus-input" value={penaltyTeamGoals} onChange={(e) => setPenaltyTeamGoals(Number(e.target.value))} />
+                        </div>
+                        <div>
+                          <FieldLabel>Penales rival</FieldLabel>
+                          <input type="number" min={0} className="nexus-input" value={penaltyOppGoals} onChange={(e) => setPenaltyOppGoals(Number(e.target.value))} />
+                        </div>
                       </div>
                     )}
 
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
-                      <input type="number" min={0} className="nexus-input" placeholder="Penales G" value={penaltyGoals} onChange={(e) => setPenaltyGoals(Number(e.target.value))} title="Goles de penal" />
-                      <input type="number" min={0} className="nexus-input" placeholder="Tiro libre" value={freeKickGoals} onChange={(e) => setFreeKickGoals(Number(e.target.value))} title="Goles de tiro libre" />
-                      <input type="number" min={0} className="nexus-input" placeholder="Cabeza" value={headerGoals} onChange={(e) => setHeaderGoals(Number(e.target.value))} title="Goles de cabeza" />
-                      <input className="nexus-input" placeholder="Min (ej 14, 88)" value={goalMinutes} onChange={(e) => setGoalMinutes(e.target.value)} />
+                      <div>
+                        <FieldLabel>Penales</FieldLabel>
+                        <input type="number" min={0} className="nexus-input" value={penaltyGoals} onChange={(e) => setPenaltyGoals(Number(e.target.value))} />
+                      </div>
+                      <div>
+                        <FieldLabel>Tiro libre</FieldLabel>
+                        <input type="number" min={0} className="nexus-input" value={freeKickGoals} onChange={(e) => setFreeKickGoals(Number(e.target.value))} />
+                      </div>
+                      <div>
+                        <FieldLabel>Cabeza</FieldLabel>
+                        <input type="number" min={0} className="nexus-input" value={headerGoals} onChange={(e) => setHeaderGoals(Number(e.target.value))} />
+                      </div>
+                      <div>
+                        <FieldLabel>Minutos</FieldLabel>
+                        <input className="nexus-input" placeholder="14, 88" value={goalMinutes} onChange={(e) => setGoalMinutes(e.target.value)} />
+                      </div>
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-                      <input type="number" min={0} className="nexus-input" value={yellowCards} onChange={(e) => setYellowCards(Number(e.target.value))} title="Amarillas" />
-                      <input type="number" min={0} className="nexus-input" value={redCards} onChange={(e) => setRedCards(Number(e.target.value))} title="Rojas" />
-                      <input type="number" step="0.1" min={1} max={10} className="nexus-input" value={rating} onChange={(e) => setRating(Number(e.target.value))} title="Nota" />
+                      <div>
+                        <FieldLabel>Amarillas</FieldLabel>
+                        <input type="number" min={0} className="nexus-input" value={yellowCards} onChange={(e) => setYellowCards(Number(e.target.value))} />
+                      </div>
+                      <div>
+                        <FieldLabel>Rojas</FieldLabel>
+                        <input type="number" min={0} className="nexus-input" value={redCards} onChange={(e) => setRedCards(Number(e.target.value))} />
+                      </div>
+                      <div>
+                        <FieldLabel>Nota (1–10)</FieldLabel>
+                        <input type="number" step="0.1" min={1} max={10} className="nexus-input" value={rating} onChange={(e) => setRating(Number(e.target.value))} />
+                      </div>
                     </div>
                     <button type="submit" className="nexus-btn-primary" disabled={!opponent.trim()}>
                       {editingMatchId ? 'Guardar cambios' : 'Guardar partido'}
@@ -1727,7 +1795,7 @@ export function App() {
               </section>
 
               <section id="nexus-h2h" className="nexus-card" style={{ overflowX: 'auto' }}>
-                <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 10 }}>⚔️ Head-to-Head vs. cada rival ({stats.h2h.length})</div>
+                <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 10 }}>Head-to-Head vs. cada rival ({stats.h2h.length})</div>
                 {stats.h2h.length === 0 ? (
                   <div style={{ color: '#8f8fa3', fontSize: 13, padding: 12 }}>Sin enfrentamientos registrados.</div>
                 ) : (
@@ -1754,7 +1822,7 @@ export function App() {
               <section id="nexus-trophies" className="nexus-card nexus-card-neon">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
                   <div>
-                    <div style={{ fontSize: 14, fontWeight: 900 }}>🏆 Palmarés y vitrina ({filteredTrophies.length})</div>
+                    <div style={{ fontSize: 14, fontWeight: 900 }}>Palmarés y vitrina ({filteredTrophies.length})</div>
                     <div style={{ fontSize: 11, color: '#9a9aa8', marginTop: 2 }}>
                       Ligas: {trophyBreakdown.Liga} · Copas: {trophyBreakdown['Copa Nacional']} · Continentales: {trophyBreakdown.Continental} · Supercopas: {trophyBreakdown.Supercopa} · Mundiales: {trophyBreakdown.Mundial}
                     </div>
@@ -1793,7 +1861,7 @@ export function App() {
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ fontSize: 11, fontWeight: 800, color: '#fbbf24' }}>🏆 {t.kind}</span>
+                          <span style={{ fontSize: 11, fontWeight: 800, color: '#fbbf24' }}>{t.kind}</span>
                           <span style={{ fontSize: 11, color: '#9a9aa8' }}>{t.season}</span>
                         </div>
                         <div style={{ fontSize: 14, fontWeight: 800 }}>{t.competition}</div>
@@ -1815,7 +1883,7 @@ export function App() {
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
                   <div>
-                    <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>🎖️ Premios individuales ({filteredAwards.length})</div>
+                    <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>Premios individuales ({filteredAwards.length})</div>
                     <form onSubmit={handleAddAward} style={{ display: 'grid', gridTemplateColumns: '0.8fr 1.2fr 1fr auto', gap: 6, marginBottom: 10 }}>
                       <input className="nexus-input" placeholder="Temp." value={awardSeason} onChange={(e) => setAwardSeason(e.target.value)} />
                       <select className="nexus-select" value={awardTitle} onChange={(e) => setAwardTitle(e.target.value)}>
@@ -1823,7 +1891,7 @@ export function App() {
                           <option key={p} value={p}>{p}</option>
                         ))}
                       </select>
-                      <input className="nexus-input" placeholder="Jugador (opcional)" value={awardPlayerName} onChange={(e) => setAwardPlayerName(e.target.value)} />
+                      <input className="nexus-input" placeholder={isPlayerMode ? 'Tu jugador' : 'Jugador / DT'} value={awardPlayerName} onChange={(e) => setAwardPlayerName(e.target.value)} />
                       <button type="submit" className="nexus-btn-primary">+</button>
                     </form>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1839,13 +1907,13 @@ export function App() {
                   </div>
 
                   <div>
-                    <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>⚔️ Finales jugadas ({filteredFinals.length})</div>
+                    <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>Finales jugadas ({filteredFinals.length})</div>
                     <form onSubmit={handleAddFinal} style={{ display: 'grid', gridTemplateColumns: '0.7fr 1.1fr 1fr 54px 54px auto', gap: 6, marginBottom: 10 }}>
                       <input className="nexus-input" placeholder="Temp." value={finalSeason} onChange={(e) => setFinalSeason(e.target.value)} />
                       <input className="nexus-input" placeholder="Torneo" value={finalCompetition} onChange={(e) => setFinalCompetition(e.target.value)} />
                       <input className="nexus-input" placeholder="Rival" value={finalOpponent} onChange={(e) => setFinalOpponent(e.target.value)} />
-                      <input type="number" min={0} className="nexus-input" value={finalGF} onChange={(e) => setFinalGF(Number(e.target.value))} />
-                      <input type="number" min={0} className="nexus-input" value={finalGC} onChange={(e) => setFinalGC(Number(e.target.value))} />
+                      <input type="number" min={0} className="nexus-input" title="Goles a favor" value={finalGF} onChange={(e) => setFinalGF(Number(e.target.value))} />
+                      <input type="number" min={0} className="nexus-input" title="Goles en contra" value={finalGC} onChange={(e) => setFinalGC(Number(e.target.value))} />
                       <button type="submit" className="nexus-btn-primary">+</button>
                     </form>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1864,131 +1932,148 @@ export function App() {
               </section>
 
               <section id="nexus-squad" className="nexus-card">
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 10 }}>👥 Plantilla · titulares, cedidos y bajas ({squad.length})</div>
-                    <form onSubmit={handleAddSquadMember} style={{ display: 'grid', gridTemplateColumns: '1.3fr 64px 64px 0.9fr auto', gap: 6, marginBottom: 10 }}>
-                      <input className="nexus-input" placeholder="Jugador" value={squadName} onChange={(e) => setSquadName(e.target.value)} />
-                      <input className="nexus-input" placeholder="Pos" value={squadPos} onChange={(e) => setSquadPos(e.target.value)} />
-                      <input type="number" min={45} max={99} className="nexus-input" value={squadOvr} onChange={(e) => setSquadOvr(Number(e.target.value))} />
-                      <select className="nexus-select" value={squadStatus} onChange={(e) => setSquadStatus(e.target.value as SquadStatus)}>
-                        <option value="Titular">Titular</option>
-                        <option value="Cedido">Cedido</option>
-                        <option value="Lesionado">Lesionado</option>
-                      </select>
-                      <button type="submit" className="nexus-btn-primary">+</button>
-                    </form>
-                    <table className="nexus-table">
-                      <thead>
-                        <tr><th>Jugador</th><th>Pos</th><th>OVR</th><th>Estado</th><th style={{ textAlign: 'right' }}>Acción</th></tr>
-                      </thead>
-                      <tbody>
-                        {squad.map((m) => (
-                          <tr key={m.id}>
-                            <td style={{ fontWeight: 700 }}>{m.name}</td>
-                            <td>{m.position}</td>
-                            <td>{m.ovr}</td>
-                            <td style={{ color: m.status === 'Titular' ? '#4ade80' : m.status === 'Cedido' ? '#fbbf24' : '#ff6b70', fontWeight: 700 }}>{m.status}</td>
-                            <td style={{ textAlign: 'right' }}>
-                              <button
-                                type="button"
-                                className="nexus-btn-ghost"
-                                style={{ padding: '2px 8px', fontSize: 11 }}
-                                onClick={() =>
-                                  setPayload((prev) => ({
-                                    ...prev,
-                                    careers: prev.careers.map((c) =>
-                                      c.id === activeCareer.id ? { ...c, squad: (c.squad ?? []).filter((x) => x.id !== m.id) } : c
-                                    ),
-                                  }))
-                                }
-                              >
-                                ✕
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                <div style={{ display: 'grid', gridTemplateColumns: isPlayerMode ? '1fr' : '1fr 1fr', gap: 16 }}>
+                  {!isPlayerMode && (
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 10 }}>Plantilla · titulares, cedidos y bajas ({squad.length})</div>
+                      <form onSubmit={handleAddSquadMember} style={{ display: 'grid', gridTemplateColumns: '1.3fr 64px 64px 0.9fr auto', gap: 6, marginBottom: 10 }}>
+                        <input className="nexus-input" placeholder="Jugador" value={squadName} onChange={(e) => setSquadName(e.target.value)} />
+                        <input className="nexus-input" placeholder="Pos" value={squadPos} onChange={(e) => setSquadPos(e.target.value)} />
+                        <input type="number" min={45} max={99} className="nexus-input" title="Media OVR" value={squadOvr} onChange={(e) => setSquadOvr(Number(e.target.value))} />
+                        <select className="nexus-select" value={squadStatus} onChange={(e) => setSquadStatus(e.target.value as SquadStatus)}>
+                          <option value="Titular">Titular</option>
+                          <option value="Cedido">Cedido</option>
+                          <option value="Lesionado">Lesionado</option>
+                        </select>
+                        <button type="submit" className="nexus-btn-primary">+</button>
+                      </form>
+                      <table className="nexus-table">
+                        <thead>
+                          <tr><th>Jugador</th><th>Pos</th><th>OVR</th><th>Estado</th><th style={{ textAlign: 'right' }}>Acción</th></tr>
+                        </thead>
+                        <tbody>
+                          {squad.map((m) => (
+                            <tr key={m.id}>
+                              <td style={{ fontWeight: 700 }}>{m.name}</td>
+                              <td>{m.position}</td>
+                              <td>{m.ovr}</td>
+                              <td style={{ color: m.status === 'Titular' ? '#4ade80' : m.status === 'Cedido' ? '#fbbf24' : '#ff6b70', fontWeight: 700 }}>{m.status}</td>
+                              <td style={{ textAlign: 'right' }}>
+                                <button
+                                  type="button"
+                                  className="nexus-btn-ghost"
+                                  style={{ padding: '2px 8px', fontSize: 11 }}
+                                  onClick={() =>
+                                    setPayload((prev) => ({
+                                      ...prev,
+                                      careers: prev.careers.map((c) =>
+                                        c.id === activeCareer.id ? { ...c, squad: (c.squad ?? []).filter((x) => x.id !== m.id) } : c
+                                      ),
+                                    }))
+                                  }
+                                >
+                                  ✕
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
 
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 10 }}>🔁 Historial de clubes y goleadores ({stints.length})</div>
-                    <form onSubmit={handleAddStint} style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.9fr 0.8fr 0.8fr auto', gap: 6, marginBottom: 10 }}>
-                      <input className="nexus-input" placeholder="Nuevo club" value={stintClub} onChange={(e) => setStintClub(e.target.value)} />
-                      <select className="nexus-select" value={stintCountry} onChange={(e) => setStintCountry(e.target.value)}>
-                        {COUNTRIES.filter(Boolean).map((c) => (
-                          <option key={c} value={c}>{c}</option>
-                        ))}
-                      </select>
-                      <input className="nexus-input" placeholder="Desde" value={stintFrom} onChange={(e) => setStintFrom(e.target.value)} />
-                      <input className="nexus-input" placeholder="Hasta" value={stintTo} onChange={(e) => setStintTo(e.target.value)} />
-                      <button type="submit" className="nexus-btn-primary">+</button>
-                    </form>
-                    <form onSubmit={handleAddContributor} style={{ display: 'grid', gridTemplateColumns: '1.3fr 0.8fr 64px 64px auto', gap: 6, marginBottom: 10 }}>
-                      <input className="nexus-input" placeholder="Goleador / Asist." value={contribName} onChange={(e) => setContribName(e.target.value)} />
-                      <input className="nexus-input" placeholder="Temp." value={contribSeason} onChange={(e) => setContribSeason(e.target.value)} />
-                      <input type="number" min={0} className="nexus-input" value={contribGoals} onChange={(e) => setContribGoals(Number(e.target.value))} />
-                      <input type="number" min={0} className="nexus-input" value={contribAssists} onChange={(e) => setContribAssists(Number(e.target.value))} />
-                      <button type="submit" className="nexus-btn-primary">+</button>
-                    </form>
-                    <table className="nexus-table">
-                      <thead>
-                        <tr><th>Club / Jugador</th><th>Etapa</th><th>Dato</th><th style={{ textAlign: 'right' }}>Acción</th></tr>
-                      </thead>
-                      <tbody>
-                        {stints.map((s) => (
-                          <tr key={s.id}>
-                            <td style={{ fontWeight: 700 }}>{s.club}</td>
-                            <td>{s.fromSeason} – {s.toSeason}</td>
-                            <td>{s.leagueCountry || 'Global'}</td>
-                            <td style={{ textAlign: 'right' }}>
-                              <button type="button" className="nexus-btn-ghost" style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => handleDeleteStint(s.id)}>✕</button>
-                            </td>
-                          </tr>
-                        ))}
-                        {contributors.map((ct) => (
-                          <tr key={ct.id}>
-                            <td>{ct.name}</td>
-                            <td>{ct.season}</td>
-                            <td>{ct.goals}G / {ct.assists}A</td>
-                            <td style={{ textAlign: 'right' }}>
-                              <button type="button" className="nexus-btn-ghost" style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => handleDeleteContributor(ct.id)}>✕</button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>Historial de clubes / traspasos ({stints.length})</div>
+                      <form onSubmit={handleAddStint} style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.9fr 0.8fr 0.8fr auto', gap: 6, marginBottom: 10 }}>
+                        <input className="nexus-input" placeholder="Nuevo club" value={stintClub} onChange={(e) => setStintClub(e.target.value)} />
+                        <select className="nexus-select" value={stintCountry} onChange={(e) => setStintCountry(e.target.value)}>
+                          {COUNTRIES.filter(Boolean).map((c) => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                        </select>
+                        <input className="nexus-input" placeholder="Desde" value={stintFrom} onChange={(e) => setStintFrom(e.target.value)} />
+                        <input className="nexus-input" placeholder="Hasta" value={stintTo} onChange={(e) => setStintTo(e.target.value)} />
+                        <button type="submit" className="nexus-btn-primary">+</button>
+                      </form>
+                      <table className="nexus-table">
+                        <thead>
+                          <tr><th>Club</th><th>País</th><th>Etapa</th><th style={{ textAlign: 'right' }}>Acción</th></tr>
+                        </thead>
+                        <tbody>
+                          {stints.map((s) => (
+                            <tr key={s.id}>
+                              <td style={{ fontWeight: 700 }}>{s.club}</td>
+                              <td>{s.leagueCountry || 'Global'}</td>
+                              <td>{s.fromSeason} – {s.toSeason}</td>
+                              <td style={{ textAlign: 'right' }}>
+                                <button type="button" className="nexus-btn-ghost" style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => handleDeleteStint(s.id)}>✕</button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>Goleadores y asistidores ({contributors.length})</div>
+                      <form onSubmit={handleAddContributor} style={{ display: 'grid', gridTemplateColumns: '1.3fr 0.8fr 74px 74px auto', gap: 6, marginBottom: 10 }}>
+                        <input className="nexus-input" placeholder="Jugador" value={contribName} onChange={(e) => setContribName(e.target.value)} />
+                        <input className="nexus-input" placeholder="Temp." value={contribSeason} onChange={(e) => setContribSeason(e.target.value)} />
+                        <input type="number" min={0} className="nexus-input" title="Goles" placeholder="G" value={contribGoals} onChange={(e) => setContribGoals(Number(e.target.value))} />
+                        <input type="number" min={0} className="nexus-input" title="Asistencias" placeholder="A" value={contribAssists} onChange={(e) => setContribAssists(Number(e.target.value))} />
+                        <button type="submit" className="nexus-btn-primary">+</button>
+                      </form>
+                      <table className="nexus-table">
+                        <thead>
+                          <tr><th>Jugador</th><th>Temp.</th><th>G / A</th><th style={{ textAlign: 'right' }}>Acción</th></tr>
+                        </thead>
+                        <tbody>
+                          {contributors.map((ct) => (
+                            <tr key={ct.id}>
+                              <td style={{ fontWeight: 700 }}>{ct.name}</td>
+                              <td>{ct.season}</td>
+                              <td>{ct.goals}G / {ct.assists}A</td>
+                              <td style={{ textAlign: 'right' }}>
+                                <button type="button" className="nexus-btn-ghost" style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => handleDeleteContributor(ct.id)}>✕</button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 </div>
               </section>
 
-              <section id="nexus-board" className="nexus-card nexus-card-neon">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                  <div style={{ fontSize: 13, fontWeight: 900 }}>📋 Objetivos de directiva y contrato</div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: 12, color: '#9a9aa8' }}>Años restantes:</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={10}
-                      className="nexus-input"
-                      style={{ width: 70 }}
-                      value={board.contractSeasonsLeft}
-                      onChange={(e) => handleUpdateBoard({ contractSeasonsLeft: Number(e.target.value) || 0 })}
-                    />
+              {!isPlayerMode && (
+                <section id="nexus-board" className="nexus-card nexus-card-neon">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                    <div style={{ fontSize: 13, fontWeight: 900 }}>Objetivos de directiva y contrato</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontSize: 12, color: '#9a9aa8' }}>Años restantes:</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={10}
+                        className="nexus-input"
+                        style={{ width: 70 }}
+                        value={board.contractSeasonsLeft}
+                        onChange={(e) => handleUpdateBoard({ contractSeasonsLeft: Number(e.target.value) || 0 })}
+                      />
+                    </div>
                   </div>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14 }}>
-                  <ObjectiveBar label="Liga" value={board.league} onChange={(v) => handleUpdateBoard({ league: v })} />
-                  <ObjectiveBar label="Copa" value={board.cup} onChange={(v) => handleUpdateBoard({ cup: v })} />
-                  <ObjectiveBar label="Cantera" value={board.youth} onChange={(v) => handleUpdateBoard({ youth: v })} />
-                  <ObjectiveBar label="Finanzas" value={board.finances} onChange={(v) => handleUpdateBoard({ finances: v })} />
-                </div>
-              </section>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14 }}>
+                    <ObjectiveBar label="Liga" value={board.league} onChange={(v) => handleUpdateBoard({ league: v })} />
+                    <ObjectiveBar label="Copa" value={board.cup} onChange={(v) => handleUpdateBoard({ cup: v })} />
+                    <ObjectiveBar label="Cantera" value={board.youth} onChange={(v) => handleUpdateBoard({ youth: v })} />
+                    <ObjectiveBar label="Finanzas" value={board.finances} onChange={(v) => handleUpdateBoard({ finances: v })} />
+                  </div>
+                </section>
+              )}
 
               <section id="nexus-records" className="nexus-card">
-                <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 10 }}>📊 Récords, desglose por temporada y disciplina</div>
+                <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 10 }}>Récords, desglose por temporada y disciplina</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginBottom: 14 }}>
                   <div style={{ padding: 12, borderRadius: 10, background: 'rgba(0,0,0,0.3)' }}>
                     <div style={{ fontSize: 10, color: '#9a9aa8' }}>RACHA INVICTA ACTUAL</div>
@@ -2026,10 +2111,10 @@ export function App() {
                   </div>
 
                   <div style={{ overflowX: 'auto' }}>
-                    <div style={{ fontSize: 12, fontWeight: 800, marginBottom: 6 }}>Disciplina por competencia (🟨 / 🟥)</div>
+                    <div style={{ fontSize: 12, fontWeight: 800, marginBottom: 6 }}>Disciplina por competencia (Amarillas / Rojas)</div>
                     <table className="nexus-table">
                       <thead>
-                        <tr><th>Competencia</th><th>PJ</th><th>🟨</th><th>🟥</th></tr>
+                        <tr><th>Competencia</th><th>PJ</th><th>Amarillas</th><th>Rojas</th></tr>
                       </thead>
                       <tbody>
                         {stats.competitions.map((c) => (
