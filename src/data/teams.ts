@@ -67,7 +67,8 @@ function buildTeams(): TeamEntry[] {
   ) => {
     const clean = name.replace(/^\d+\.\s*/, '').trim();
     if (!clean) return;
-    const key = `${country}::${clean}`.toLowerCase();
+    // Incluimos la liga en la clave para no pisar equipos que bajan/suben de división
+    const key = `${country}::${league}::${clean}`.toLowerCase();
     const existing = map.get(key);
     if (existing) {
       existing.editions = Array.from(new Set([...existing.editions, ...editions]));
@@ -241,7 +242,7 @@ function buildTeams(): TeamEntry[] {
       'Reggiana', 'Salernitana', 'Sampdoria', 'Sassuolo', 'Spezia', 'Südtirol',
       'Avellino', 'Padova', 'Carrarese', 'Vicenza', 'Entella',
     ],
-    'Italia', 'Serie B', 'UEFA', ['FC25', 'FC26', 'FC27']
+    'Italia', 'Serie B', 'UEFA', ['FC24', 'FC25', 'FC26', 'FC27']
   );
 
   // ================= ALEMANIA =================

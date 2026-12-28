@@ -28,6 +28,7 @@ interface CareerSave {
   mode: CareerMode;
   club: string;
   leagueCountry: string;
+  league?: string;
   startSeason: string;
   createdAt: string;
   updatedAt: string;
@@ -271,6 +272,7 @@ export function App() {
   const [careerMode, setCareerMode] = useState<CareerMode>('Entrenador');
   const [careerClub, setCareerClub] = useState('');
   const [careerCountry, setCareerCountry] = useState('Inglaterra');
+  const [careerLeague, setCareerLeague] = useState('');
   const [careerSeason, setCareerSeason] = useState('2026/27');
 
   // Formulario partido
@@ -290,13 +292,24 @@ export function App() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const leaguesForCreate = useMemo(() => {
+    const set = new Set<string>();
+    for (const t of TEAMS) {
+      if (!t.editions.includes(careerEdition)) continue;
+      if (careerCountry && t.country !== careerCountry) continue;
+      set.add(t.league);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'));
+  }, [careerEdition, careerCountry]);
+
   const clubsForCreate: TeamEntry[] = useMemo(() => {
     return TEAMS.filter((t) => {
       const okEdition = t.editions.includes(careerEdition);
       const okCountry = !careerCountry || t.country === careerCountry;
-      return okEdition && okCountry;
+      const okLeague = !careerLeague || t.league === careerLeague;
+      return okEdition && okCountry && okLeague;
     });
-  }, [careerEdition, careerCountry]);
+  }, [careerEdition, careerCountry, careerLeague]);
 
   useEffect(() => {
     try {
@@ -322,15 +335,20 @@ export function App() {
     const country = activeCareer.leagueCountry;
     const region = getRegionForCountry(country);
 
-    const isDomestic =
-      competition.startsWith('Liga ') ||
-      competition.startsWith('Copa ') ||
-      competition === 'Liga Nacional' ||
-      competition === 'Copa Nacional';
+    const isCup =
+      competition.startsWith('Copa ') || competition === 'Copa Nacional';
+    const isLeague =
+      competition.startsWith('Liga ') || competition === 'Liga Nacional';
 
     let pool = editionPool;
-    if (isDomestic && country) {
+    if (isCup && country) {
+      // Copa nacional: incluye todas las divisiones del país (A, B, C, etc.)
       pool = editionPool.filter((t) => t.country === country);
+    } else if (isLeague && country) {
+      // Liga: filtra por la división guardada en la carrera, o todas si no tiene división fija
+      pool = editionPool.filter(
+        (t) => t.country === country && (!activeCareer.league || t.league === activeCareer.league)
+      );
     } else if (competition === 'CONMEBOL Libertadores') {
       pool = editionPool.filter(
         (t) => t.region === 'CONMEBOL' && (t.international === 'LIBERTADORES' || t.international === 'BOTH')
@@ -370,6 +388,7 @@ export function App() {
   const handleCreateCareer = (e: React.FormEvent) => {
     e.preventDefault();
     if (!careerClub.trim()) return;
+    const selectedTeam = clubsForCreate.find((t) => t.name === careerClub.trim());
     const created: CareerSave = {
       id: `career-${Date.now()}`,
       name: careerName.trim() || `${careerClub.trim()} · ${careerEdition.replace('FC', 'FC ')}`,
@@ -377,6 +396,7 @@ export function App() {
       mode: careerMode,
       club: careerClub.trim(),
       leagueCountry: careerCountry,
+      league: careerLeague || selectedTeam?.league || undefined,
       startSeason: careerSeason.trim() || '2026/27',
       createdAt: todayISO(),
       updatedAt: todayISO(),
@@ -394,6 +414,7 @@ export function App() {
     setShowCreate(false);
     setCareerName('');
     setCareerClub('');
+    setCareerLeague('');
     setTab('overview');
     setView('dashboard');
   };
@@ -646,7 +667,9 @@ export function App() {
                         <span style={{ color: '#9a9aa8' }}>{c.mode} · {c.startSeason}</span>
                       </div>
                       <div style={{ fontSize: 18, fontWeight: 800, marginTop: 8 }}>{c.name}</div>
-                      <div style={{ fontSize: 13, color: '#ff7a45', fontWeight: 600 }}>{c.club}</div>
+                      <div style={{ fontSize: 13, color: '#ff7a45', fontWeight: 600 }}>
+                        {c.club}{c.league ? ` · ${c.league}` : ''}
+                      </div>
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 14, padding: 10, borderRadius: 12, background: 'rgba(0,0,0,0.35)', textAlign: 'center' }}>
                         <div><div style={{ fontSize: 10, color: '#8f8fa3' }}>PJ</div><div style={{ fontWeight: 800 }}>{c.matches.length}</div></div>
                         <div><div style={{ fontSize: 10, color: '#8f8fa3' }}>GOL</div><div style={{ fontWeight: 800, color: '#ff4b52' }}>{g}</div></div>
@@ -673,7 +696,7 @@ export function App() {
                     </div>
                     <div style={{ fontSize: 24, fontWeight: 900, marginTop: 4 }}>{activeCareer.club}</div>
                     <div style={{ fontSize: 12, color: '#9a9aa8', marginTop: 2 }}>
-                      {activeCareer.name} · {activeCareer.leagueCountry || 'Global'} · {activeCareer.startSeason}
+                      {activeCareer.name} · {activeCareer.leagueCountry || 'Global'}{activeCareer.league ? ` · ${activeCareer.league}` : ''} · {activeCareer.startSeason}
                     </div>
                   </div>
                   <div style={{ textAlign: 'right' }}>
@@ -836,7 +859,7 @@ export function App() {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div>
                   <label style={{ fontSize: 11, color: '#9a9aa8' }}>Edición EA FC</label>
-                  <select className="nexus-select" value={careerEdition} onChange={(e) => { setCareerEdition(e.target.value as GameEdition); setCareerClub(''); }}>
+                  <select className="nexus-select" value={careerEdition} onChange={(e) => { setCareerEdition(e.target.value as GameEdition); setCareerLeague(''); setCareerClub(''); }}>
                     {GAME_EDITIONS.map((ed) => (<option key={ed.id} value={ed.id}>{ed.label}</option>))}
                   </select>
                 </div>
@@ -858,17 +881,32 @@ export function App() {
                   <input className="nexus-input" value={careerSeason} onChange={(e) => setCareerSeason(e.target.value)} />
                 </div>
               </div>
-              <div>
-                <label style={{ fontSize: 11, color: '#9a9aa8' }}>País / Liga base</label>
-                <select className="nexus-select" value={careerCountry} onChange={(e) => { setCareerCountry(e.target.value); setCareerClub(''); }}>
-                  {COUNTRIES.map((c) => (<option key={c || 'global'} value={c}>{c || 'Global / Multiliga'}</option>))}
-                </select>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div>
+                  <label style={{ fontSize: 11, color: '#9a9aa8' }}>País / Liga base</label>
+                  <select className="nexus-select" value={careerCountry} onChange={(e) => { setCareerCountry(e.target.value); setCareerLeague(''); setCareerClub(''); }}>
+                    {COUNTRIES.map((c) => (<option key={c || 'global'} value={c}>{c || 'Global / Multiliga'}</option>))}
+                  </select>
+                </div>
+                <div>
+                  <label style={{ fontSize: 11, color: '#9a9aa8' }}>División / Liga</label>
+                  <select className="nexus-select" value={careerLeague} onChange={(e) => { setCareerLeague(e.target.value); setCareerClub(''); }}>
+                    <option value="">Todas las divisiones</option>
+                    {leaguesForCreate.map((lg) => (
+                      <option key={lg} value={lg}>{lg}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <div>
                 <label style={{ fontSize: 11, color: '#9a9aa8' }}>Tu club</label>
                 <select className="nexus-select" value={careerClub} onChange={(e) => setCareerClub(e.target.value)}>
                   <option value="">
-                    {careerCountry ? `Selecciona club de ${careerCountry} (${clubsForCreate.length})...` : `Selecciona club (${clubsForCreate.length})...`}
+                    {careerLeague
+                      ? `Selecciona club de ${careerLeague} (${clubsForCreate.length})...`
+                      : careerCountry
+                        ? `Selecciona club de ${careerCountry} (${clubsForCreate.length})...`
+                        : `Selecciona club (${clubsForCreate.length})...`}
                   </option>
                   {clubsForCreate.map((team) => (
                     <option key={`${team.country}-${team.league}-${team.name}`} value={team.name}>
