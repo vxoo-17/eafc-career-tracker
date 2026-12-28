@@ -5,6 +5,13 @@ type GameEdition = 'FC24' | 'FC25' | 'FC26' | 'FC27';
 type Venue = 'Local' | 'Visita' | 'Neutral';
 type CareerMode = 'Entrenador' | 'Jugador';
 type DashboardTab = 'overview' | 'matches' | 'log';
+type Region = 'UEFA' | 'CONMEBOL' | 'OTHER';
+
+interface ClubEntry {
+  name: string;
+  country: string;
+  region: Region;
+}
 
 interface MatchRecord {
   id: string;
@@ -49,69 +56,105 @@ const GAME_EDITIONS: { id: GameEdition; label: string }[] = [
   { id: 'FC27', label: 'EA FC 27' },
 ];
 
-const DEFAULT_COMPETITIONS = [
-  'Liga Nacional',
-  'Copa Nacional',
-  'Champions League',
-  'Europa League',
-  'Conference League',
-  'CONMEBOL Libertadores',
-  'CONMEBOL Sudamericana',
-  'Mundial de Clubes',
-  'Amistoso / Internacional',
+const COUNTRY_REGION: Record<string, Region> = {
+  España: 'UEFA',
+  Inglaterra: 'UEFA',
+  Alemania: 'UEFA',
+  Italia: 'UEFA',
+  Francia: 'UEFA',
+  Portugal: 'UEFA',
+  'Países Bajos': 'UEFA',
+  Bélgica: 'UEFA',
+  Turquía: 'UEFA',
+  Escocia: 'UEFA',
+  Argentina: 'CONMEBOL',
+  Brasil: 'CONMEBOL',
+  Chile: 'CONMEBOL',
+  Colombia: 'CONMEBOL',
+  México: 'OTHER',
+  'Estados Unidos y Canadá': 'OTHER',
+  'Arabia Saudita': 'OTHER',
+};
+
+const COUNTRIES = ['', ...Object.keys(COUNTRY_REGION)];
+
+const FALLBACK_CLUBS: ClubEntry[] = [
+  { name: 'AC Milan', country: 'Italia', region: 'UEFA' },
+  { name: 'Inter de Milán', country: 'Italia', region: 'UEFA' },
+  { name: 'Juventus', country: 'Italia', region: 'UEFA' },
+  { name: 'AS Roma', country: 'Italia', region: 'UEFA' },
+  { name: 'Napoli', country: 'Italia', region: 'UEFA' },
+  { name: 'Atalanta', country: 'Italia', region: 'UEFA' },
+  { name: 'Lazio', country: 'Italia', region: 'UEFA' },
+  { name: 'Real Madrid', country: 'España', region: 'UEFA' },
+  { name: 'FC Barcelona', country: 'España', region: 'UEFA' },
+  { name: 'Atlético de Madrid', country: 'España', region: 'UEFA' },
+  { name: 'Sevilla FC', country: 'España', region: 'UEFA' },
+  { name: 'Real Sociedad', country: 'España', region: 'UEFA' },
+  { name: 'Manchester City', country: 'Inglaterra', region: 'UEFA' },
+  { name: 'Arsenal', country: 'Inglaterra', region: 'UEFA' },
+  { name: 'Liverpool', country: 'Inglaterra', region: 'UEFA' },
+  { name: 'Manchester United', country: 'Inglaterra', region: 'UEFA' },
+  { name: 'Chelsea', country: 'Inglaterra', region: 'UEFA' },
+  { name: 'Tottenham', country: 'Inglaterra', region: 'UEFA' },
+  { name: 'Bayern Múnich', country: 'Alemania', region: 'UEFA' },
+  { name: 'Borussia Dortmund', country: 'Alemania', region: 'UEFA' },
+  { name: 'Bayer Leverkusen', country: 'Alemania', region: 'UEFA' },
+  { name: 'PSG', country: 'Francia', region: 'UEFA' },
+  { name: 'Olympique de Marsella', country: 'Francia', region: 'UEFA' },
+  { name: 'SL Benfica', country: 'Portugal', region: 'UEFA' },
+  { name: 'FC Porto', country: 'Portugal', region: 'UEFA' },
+  { name: 'PSV Eindhoven', country: 'Países Bajos', region: 'UEFA' },
+  { name: 'Ajax', country: 'Países Bajos', region: 'UEFA' },
+  { name: 'Colo-Colo', country: 'Chile', region: 'CONMEBOL' },
+  { name: 'Universidad de Chile', country: 'Chile', region: 'CONMEBOL' },
+  { name: 'Universidad Católica', country: 'Chile', region: 'CONMEBOL' },
+  { name: 'Boca Juniors', country: 'Argentina', region: 'CONMEBOL' },
+  { name: 'River Plate', country: 'Argentina', region: 'CONMEBOL' },
+  { name: 'Racing Club', country: 'Argentina', region: 'CONMEBOL' },
+  { name: 'Independiente', country: 'Argentina', region: 'CONMEBOL' },
+  { name: 'Flamengo', country: 'Brasil', region: 'CONMEBOL' },
+  { name: 'Palmeiras', country: 'Brasil', region: 'CONMEBOL' },
+  { name: 'São Paulo', country: 'Brasil', region: 'CONMEBOL' },
+  { name: 'Atlético Mineiro', country: 'Brasil', region: 'CONMEBOL' },
+  { name: 'Atlético Nacional', country: 'Colombia', region: 'CONMEBOL' },
+  { name: 'América', country: 'México', region: 'OTHER' },
+  { name: 'Monterrey', country: 'México', region: 'OTHER' },
+  { name: 'Inter Miami', country: 'Estados Unidos y Canadá', region: 'OTHER' },
+  { name: 'Al-Hilal', country: 'Arabia Saudita', region: 'OTHER' },
+  { name: 'Al-Nassr', country: 'Arabia Saudita', region: 'OTHER' },
 ];
 
-const COUNTRIES = [
-  '',
-  'Argentina',
-  'España',
-  'Inglaterra',
-  'Alemania',
-  'Italia',
-  'Francia',
-  'Portugal',
-  'Países Bajos',
-  'Bélgica',
-  'México',
-  'Estados Unidos y Canadá',
-  'Turquía',
-  'Escocia',
-  'Arabia Saudita',
-  'Brasil',
-  'Chile',
-  'Colombia',
-];
+function getRegionForCountry(country: string): Region {
+  return COUNTRY_REGION[country] ?? 'OTHER';
+}
 
-const FALLBACK_CLUBS = [
-  'Colo-Colo',
-  'Universidad de Chile',
-  'Universidad Católica',
-  'Boca Juniors',
-  'River Plate',
-  'Racing Club',
-  'Independiente',
-  'Flamengo',
-  'Palmeiras',
-  'Corinthians',
-  'São Paulo',
-  'Real Madrid',
-  'FC Barcelona',
-  'Atlético de Madrid',
-  'AC Milan',
-  'Inter de Milán',
-  'Juventus',
-  'AS Roma',
-  'Napoli',
-  'Manchester City',
-  'Arsenal',
-  'Liverpool',
-  'Manchester United',
-  'Chelsea',
-  'Tottenham',
-  'Bayern Múnich',
-  'Borussia Dortmund',
-  'PSG',
-];
+function getCompetitionsForCareer(country: string): string[] {
+  const region = getRegionForCountry(country);
+  const domestic = country ? [`Liga de ${country}`, `Copa de ${country}`] : ['Liga Nacional', 'Copa Nacional'];
+  if (region === 'UEFA') {
+    return [
+      ...domestic,
+      'Champions League',
+      'Europa League',
+      'Conference League',
+      'Supercopa de Europa',
+      'Mundial de Clubes',
+      'Amistoso / Internacional',
+    ];
+  }
+  if (region === 'CONMEBOL') {
+    return [
+      ...domestic,
+      'CONMEBOL Libertadores',
+      'CONMEBOL Sudamericana',
+      'Recopa Sudamericana',
+      'Mundial de Clubes',
+      'Amistoso / Internacional',
+    ];
+  }
+  return [...domestic, 'Copa Continental', 'Mundial de Clubes', 'Amistoso / Internacional'];
+}
 
 function todayISO(): string {
   return new Date().toISOString().split('T')[0];
@@ -350,7 +393,7 @@ export function App() {
   // Formulario partido
   const [date, setDate] = useState(todayISO());
   const [season, setSeason] = useState('2026/27');
-  const [competition, setCompetition] = useState('Liga Nacional');
+  const [competition, setCompetition] = useState('Liga de Chile');
   const [opponent, setOpponent] = useState('');
   const [venue, setVenue] = useState<Venue>('Local');
   const [teamGoals, setTeamGoals] = useState(0);
@@ -364,7 +407,7 @@ export function App() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const CLUB_OPTIONS: string[] = useMemo(() => {
+  const catalog: ClubEntry[] = useMemo(() => {
     const mod = teamsModule as Record<string, unknown>;
     const rawList =
       (Array.isArray(mod.TEAMS) && mod.TEAMS) ||
@@ -372,23 +415,29 @@ export function App() {
       (Array.isArray(mod.default) && mod.default) ||
       [];
 
-    const names = rawList
-      .map((item) => {
-        if (typeof item === 'string') return item.trim();
-        if (item && typeof item === 'object') {
-          const obj = item as Record<string, unknown>;
-          return String(obj.name ?? obj.club ?? obj.team ?? '').trim();
+    const parsed: ClubEntry[] = [];
+    for (const item of rawList) {
+      if (item && typeof item === 'object') {
+        const obj = item as Record<string, unknown>;
+        const name = String(obj.name ?? obj.club ?? obj.team ?? '').trim();
+        const country = String(obj.country ?? obj.leagueCountry ?? '').trim();
+        if (name && country) {
+          const region: Region =
+            obj.region === 'UEFA' || obj.region === 'CONMEBOL' || obj.region === 'OTHER'
+              ? obj.region
+              : getRegionForCountry(country);
+          parsed.push({ name, country, region });
         }
-        return '';
-      })
-      .filter(Boolean);
-
-    if (names.length > 0) {
-      return Array.from(new Set(names)).sort((a, b) => a.localeCompare(b, 'es'));
+      }
     }
-
-    return [...FALLBACK_CLUBS].sort((a, b) => a.localeCompare(b, 'es'));
+    const base = parsed.length > 0 ? parsed : FALLBACK_CLUBS;
+    return [...base].sort((a, b) => a.name.localeCompare(b.name, 'es'));
   }, []);
+
+  const clubsForCreate = useMemo(() => {
+    if (!careerCountry) return catalog;
+    return catalog.filter((c) => c.country === careerCountry);
+  }, [catalog, careerCountry]);
 
   useEffect(() => {
     try {
@@ -403,10 +452,46 @@ export function App() {
     [payload]
   );
 
+  const availableCompetitions = useMemo(
+    () => getCompetitionsForCareer(activeCareer?.leagueCountry ?? ''),
+    [activeCareer?.leagueCountry]
+  );
+
+  const opponentsForMatch = useMemo(() => {
+    if (!activeCareer) return catalog;
+    const country = activeCareer.leagueCountry;
+    const region = getRegionForCountry(country);
+    const isDomestic =
+      competition.startsWith('Liga ') ||
+      competition.startsWith('Copa ') ||
+      competition === 'Liga Nacional' ||
+      competition === 'Copa Nacional';
+    const isContinental =
+      competition === 'Champions League' ||
+      competition === 'Europa League' ||
+      competition === 'Conference League' ||
+      competition === 'Supercopa de Europa' ||
+      competition === 'CONMEBOL Libertadores' ||
+      competition === 'CONMEBOL Sudamericana' ||
+      competition === 'Recopa Sudamericana' ||
+      competition === 'Copa Continental';
+
+    let pool = catalog;
+    if (isDomestic && country) {
+      pool = catalog.filter((c) => c.country === country);
+    } else if (isContinental && country) {
+      pool = catalog.filter((c) => c.region === region);
+    }
+    return pool.filter((c) => c.name !== activeCareer.club);
+  }, [activeCareer, catalog, competition]);
+
   const openCareer = (id: string) => {
     const c = payload.careers.find((item) => item.id === id);
+    const comps = getCompetitionsForCareer(c?.leagueCountry ?? '');
     setPayload((prev) => ({ ...prev, activeCareerId: id }));
     setSeason(c?.startSeason || '2026/27');
+    setCompetition(comps[0] || 'Liga Nacional');
+    setOpponent('');
     setSeasonFilter('ALL');
     setTab('overview');
     setView('dashboard');
@@ -429,11 +514,14 @@ export function App() {
       updatedAt: todayISO(),
       matches: [],
     };
+    const comps = getCompetitionsForCareer(created.leagueCountry);
     setPayload((prev) => ({
       careers: [created, ...prev.careers],
       activeCareerId: created.id,
     }));
     setSeason(created.startSeason);
+    setCompetition(comps[0] || 'Liga Nacional');
+    setOpponent('');
     setSeasonFilter('ALL');
     setShowCreate(false);
     setCareerName('');
@@ -456,7 +544,7 @@ export function App() {
       id: `m-${Date.now()}`,
       date,
       season: season.trim() || activeCareer.startSeason,
-      competition: competition.trim() || 'Liga Nacional',
+      competition,
       opponent: opponent.trim(),
       venue,
       teamGoals: Math.max(0, Number(teamGoals) || 0),
@@ -907,7 +995,7 @@ export function App() {
                       {activeCareer.club}
                     </div>
                     <div style={{ fontSize: 12, color: '#9a9aa8', marginTop: 2 }}>
-                      {activeCareer.name} · Temp. {activeCareer.startSeason}
+                      {activeCareer.name} · {activeCareer.leagueCountry || 'Global'} · {activeCareer.startSeason}
                     </div>
                   </div>
                   <div style={{ textAlign: 'right' }}>
@@ -1045,45 +1133,31 @@ export function App() {
                     <select
                       className="nexus-select"
                       value={competition}
-                      onChange={(e) => setCompetition(e.target.value)}
+                      onChange={(e) => {
+                        setCompetition(e.target.value);
+                        setOpponent('');
+                      }}
                     >
-                      {DEFAULT_COMPETITIONS.map((c) => (
+                      {availableCompetitions.map((c) => (
                         <option key={c} value={c}>
                           {c}
                         </option>
                       ))}
                     </select>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 155px', gap: 8 }}>
-                      <input
-                        type="text"
-                        list="nexus-teams-opponent"
-                        className="nexus-input"
-                        value={opponent}
-                        onChange={(e) => setOpponent(e.target.value)}
-                        placeholder="Rival (escribe o elige...)"
-                      />
-                      <select
-                        className="nexus-select"
-                        value={CLUB_OPTIONS.includes(opponent) ? opponent : ''}
-                        onChange={(e) => {
-                          if (e.target.value) setOpponent(e.target.value);
-                        }}
-                        aria-label="Elegir rival"
-                      >
-                        <option value="">Elegir club...</option>
-                        {CLUB_OPTIONS.map((team) => (
-                          <option key={team} value={team}>
-                            {team}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <datalist id="nexus-teams-opponent">
-                      {CLUB_OPTIONS.map((team) => (
-                        <option key={team} value={team} />
+                    <select
+                      className="nexus-select"
+                      value={opponent}
+                      onChange={(e) => setOpponent(e.target.value)}
+                      aria-label="Rival"
+                    >
+                      <option value="">Selecciona rival...</option>
+                      {opponentsForMatch.map((team) => (
+                        <option key={`${team.country}-${team.name}`} value={team.name}>
+                          {team.name} ({team.country})
+                        </option>
                       ))}
-                    </datalist>
+                    </select>
 
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
                       <input
@@ -1293,7 +1367,10 @@ export function App() {
                 <select
                   className="nexus-select"
                   value={careerCountry}
-                  onChange={(e) => setCareerCountry(e.target.value)}
+                  onChange={(e) => {
+                    setCareerCountry(e.target.value);
+                    setCareerClub('');
+                  }}
                 >
                   {COUNTRIES.map((c) => (
                     <option key={c || 'global'} value={c}>
@@ -1304,34 +1381,20 @@ export function App() {
               </div>
               <div>
                 <label style={{ fontSize: 11, color: '#9a9aa8' }}>Tu club</label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 175px', gap: 8 }}>
-                  <input
-                    list="nexus-teams-club"
-                    className="nexus-input"
-                    value={careerClub}
-                    onChange={(e) => setCareerClub(e.target.value)}
-                    placeholder="Escribe o elige tu club..."
-                  />
-                  <select
-                    className="nexus-select"
-                    value={CLUB_OPTIONS.includes(careerClub) ? careerClub : ''}
-                    onChange={(e) => {
-                      if (e.target.value) setCareerClub(e.target.value);
-                    }}
-                  >
-                    <option value="">Elegir club...</option>
-                    {CLUB_OPTIONS.map((team) => (
-                      <option key={team} value={team}>
-                        {team}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <datalist id="nexus-teams-club">
-                  {CLUB_OPTIONS.map((team) => (
-                    <option key={team} value={team} />
+                <select
+                  className="nexus-select"
+                  value={careerClub}
+                  onChange={(e) => setCareerClub(e.target.value)}
+                >
+                  <option value="">
+                    {careerCountry ? `Selecciona club de ${careerCountry}...` : 'Selecciona club...'}
+                  </option>
+                  {clubsForCreate.map((team) => (
+                    <option key={`${team.country}-${team.name}`} value={team.name}>
+                      {team.name}
+                    </option>
                   ))}
-                </datalist>
+                </select>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
                 <button type="button" className="nexus-btn-ghost" onClick={() => setShowCreate(false)}>
