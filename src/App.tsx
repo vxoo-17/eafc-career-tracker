@@ -3,7 +3,8 @@ import { TEAMS, type GameEdition, type Region, type TeamEntry } from './data/tea
 
 type Venue = 'Local' | 'Visita' | 'Neutral';
 type CareerMode = 'Entrenador' | 'Jugador';
-type DashboardTab = 'overview' | 'matches' | 'log';
+type DashboardTab = 'overview' | 'matches' | 'log' | 'trophies';
+type TrophyKind = 'Liga' | 'Copa Nacional' | 'Continental' | 'Supercopa' | 'Mundial';
 
 interface MatchRecord {
   id: string;
@@ -21,6 +22,15 @@ interface MatchRecord {
   rating: number;
 }
 
+interface TrophyRecord {
+  id: string;
+  season: string;
+  competition: string;
+  kind: TrophyKind;
+  club: string;
+  note?: string;
+}
+
 interface CareerSave {
   id: string;
   name: string;
@@ -33,6 +43,7 @@ interface CareerSave {
   createdAt: string;
   updatedAt: string;
   matches: MatchRecord[];
+  trophies?: TrophyRecord[];
 }
 
 interface StoragePayload {
@@ -48,6 +59,8 @@ const GAME_EDITIONS: { id: GameEdition; label: string }[] = [
   { id: 'FC26', label: 'EA FC 26' },
   { id: 'FC27', label: 'EA FC 27' },
 ];
+
+const TROPHY_KINDS: TrophyKind[] = ['Liga', 'Copa Nacional', 'Continental', 'Supercopa', 'Mundial'];
 
 const COUNTRY_REGION: Record<string, Region> = {
   Inglaterra: 'UEFA',
@@ -128,6 +141,14 @@ function scrollToSection(id: string): void {
   }, 30);
 }
 
+function normalizeCareers(careers: CareerSave[]): CareerSave[] {
+  return careers.map((c) => ({
+    ...c,
+    matches: Array.isArray(c.matches) ? c.matches : [],
+    trophies: Array.isArray(c.trophies) ? c.trophies : [],
+  }));
+}
+
 function loadPayload(): StoragePayload {
   try {
     for (const key of [STORAGE_KEY, 'eafc_career_tracker_neon_v2']) {
@@ -135,7 +156,7 @@ function loadPayload(): StoragePayload {
       if (!raw) continue;
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed?.careers)) {
-        return { careers: parsed.careers, activeCareerId: null };
+        return { careers: normalizeCareers(parsed.careers), activeCareerId: null };
       }
     }
   } catch {
@@ -275,7 +296,8 @@ export function App() {
   const [careerLeague, setCareerLeague] = useState('');
   const [careerSeason, setCareerSeason] = useState('2026/27');
 
-  // Formulario partido
+  // Formulario partido (crear / editar)
+  const [editingMatchId, setEditingMatchId] = useState<string | null>(null);
   const [date, setDate] = useState(todayISO());
   const [season, setSeason] = useState('2026/27');
   const [competition, setCompetition] = useState('Liga de Inglaterra');
@@ -289,6 +311,12 @@ export function App() {
   const [redCards, setRedCards] = useState(0);
   const [rating, setRating] = useState(7.0);
   const [seasonFilter, setSeasonFilter] = useState('ALL');
+
+  // Formulario palmarés / títulos
+  const [trophySeason, setTrophySeason] = useState('2026/27');
+  const [trophyCompetition, setTrophyCompetition] = useState('Liga de Inglaterra');
+  const [trophyKind, setTrophyKind] = useState<TrophyKind>('Liga');
+  const [trophyNote, setTrophyNote] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -335,17 +363,13 @@ export function App() {
     const country = activeCareer.leagueCountry;
     const region = getRegionForCountry(country);
 
-    const isCup =
-      competition.startsWith('Copa ') || competition === 'Copa Nacional';
-    const isLeague =
-      competition.startsWith('Liga ') || competition === 'Liga Nacional';
+    const isCup = competition.startsWith('Copa ') || competition === 'Copa Nacional';
+    const isLeague = competition.startsWith('Liga ') || competition === 'Liga Nacional';
 
     let pool = editionPool;
     if (isCup && country) {
-      // Copa nacional: incluye todas las divisiones del país (A, B, C, etc.)
       pool = editionPool.filter((t) => t.country === country);
     } else if (isLeague && country) {
-      // Liga: filtra por la división guardada en la carrera, o todas si no tiene división fija
       pool = editionPool.filter(
         (t) => t.country === country && (!activeCareer.league || t.league === activeCareer.league)
       );
@@ -373,13 +397,32 @@ export function App() {
     return pool.filter((t) => t.name !== activeCareer.club);
   }, [activeCareer, competition]);
 
+  const resetMatchForm = (defaultSeason?: string) => {
+    setEditingMatchId(null);
+    setDate(todayISO());
+    if (defaultSeason) setSeason(defaultSeason);
+    setOpponent('');
+    setVenue('Local');
+    setTeamGoals(0);
+    setOpponentGoals(0);
+    setGoals(0);
+    setAssists(0);
+    setYellowCards(0);
+    setRedCards(0);
+    setRating(7.0);
+  };
+
   const openCareer = (id: string) => {
     const c = payload.careers.find((item) => item.id === id);
     const comps = getCompetitionsForCareer(c?.leagueCountry ?? '');
     setPayload((prev) => ({ ...prev, activeCareerId: id }));
     setSeason(c?.startSeason || '2026/27');
     setCompetition(comps[0] || 'Liga Nacional');
-    setOpponent('');
+    setTrophySeason(c?.startSeason || '2026/27');
+    setTrophyCompetition(comps[0] || 'Liga Nacional');
+    setTrophyKind('Liga');
+    setTrophyNote('');
+    resetMatchForm(c?.startSeason || '2026/27');
     setSeasonFilter('ALL');
     setTab('overview');
     setView('dashboard');
@@ -401,6 +444,7 @@ export function App() {
       createdAt: todayISO(),
       updatedAt: todayISO(),
       matches: [],
+      trophies: [],
     };
     const comps = getCompetitionsForCareer(created.leagueCountry);
     setPayload((prev) => ({
@@ -409,7 +453,9 @@ export function App() {
     }));
     setSeason(created.startSeason);
     setCompetition(comps[0] || 'Liga Nacional');
-    setOpponent('');
+    setTrophySeason(created.startSeason);
+    setTrophyCompetition(comps[0] || 'Liga Nacional');
+    resetMatchForm(created.startSeason);
     setSeasonFilter('ALL');
     setShowCreate(false);
     setCareerName('');
@@ -426,11 +472,29 @@ export function App() {
     }));
   };
 
-  const handleAddMatch = (e: React.FormEvent) => {
+  const handleStartEditMatch = (m: MatchRecord) => {
+    setEditingMatchId(m.id);
+    setDate(m.date);
+    setSeason(m.season);
+    setCompetition(m.competition);
+    setOpponent(m.opponent);
+    setVenue(m.venue);
+    setTeamGoals(m.teamGoals);
+    setOpponentGoals(m.opponentGoals);
+    setGoals(m.goals);
+    setAssists(m.assists);
+    setYellowCards(m.yellowCards);
+    setRedCards(m.redCards);
+    setRating(m.rating);
+    setTab('log');
+    scrollToSection('nexus-log');
+  };
+
+  const handleAddOrUpdateMatch = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeCareer || !opponent.trim()) return;
-    const m: MatchRecord = {
-      id: `m-${Date.now()}`,
+    const matchData: MatchRecord = {
+      id: editingMatchId ?? `m-${Date.now()}`,
       date,
       season: season.trim() || activeCareer.startSeason,
       competition,
@@ -444,30 +508,64 @@ export function App() {
       redCards: Math.max(0, Number(redCards) || 0),
       rating: Math.min(10, Math.max(1, Number(rating) || 7.0)),
     };
+
     setPayload((prev) => ({
       ...prev,
-      careers: prev.careers.map((c) =>
-        c.id === activeCareer.id ? { ...c, updatedAt: todayISO(), matches: [m, ...c.matches] } : c
-      ),
+      careers: prev.careers.map((c) => {
+        if (c.id !== activeCareer.id) return c;
+        const nextMatches = editingMatchId
+          ? c.matches.map((m) => (m.id === editingMatchId ? matchData : m))
+          : [matchData, ...c.matches];
+        return { ...c, updatedAt: todayISO(), matches: nextMatches };
+      }),
     }));
-    setOpponent('');
-    setTeamGoals(0);
-    setOpponentGoals(0);
-    setGoals(0);
-    setAssists(0);
-    setYellowCards(0);
-    setRedCards(0);
-    setRating(7.0);
+
+    resetMatchForm(activeCareer.startSeason);
     setTab('matches');
   };
 
   const handleDeleteMatch = (matchId: string) => {
     if (!activeCareer) return;
+    if (editingMatchId === matchId) resetMatchForm(activeCareer.startSeason);
     setPayload((prev) => ({
       ...prev,
       careers: prev.careers.map((c) =>
         c.id === activeCareer.id
           ? { ...c, updatedAt: todayISO(), matches: c.matches.filter((m) => m.id !== matchId) }
+          : c
+      ),
+    }));
+  };
+
+  const handleAddTrophy = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeCareer || !trophyCompetition.trim()) return;
+    const t: TrophyRecord = {
+      id: `tr-${Date.now()}`,
+      season: trophySeason.trim() || activeCareer.startSeason,
+      competition: trophyCompetition.trim(),
+      kind: trophyKind,
+      club: activeCareer.club,
+      note: trophyNote.trim() || undefined,
+    };
+    setPayload((prev) => ({
+      ...prev,
+      careers: prev.careers.map((c) =>
+        c.id === activeCareer.id
+          ? { ...c, updatedAt: todayISO(), trophies: [t, ...(c.trophies ?? [])] }
+          : c
+      ),
+    }));
+    setTrophyNote('');
+  };
+
+  const handleDeleteTrophy = (trophyId: string) => {
+    if (!activeCareer) return;
+    setPayload((prev) => ({
+      ...prev,
+      careers: prev.careers.map((c) =>
+        c.id === activeCareer.id
+          ? { ...c, updatedAt: todayISO(), trophies: (c.trophies ?? []).filter((t) => t.id !== trophyId) }
           : c
       ),
     }));
@@ -491,7 +589,7 @@ export function App() {
       try {
         const parsed = JSON.parse(String(reader.result));
         if (Array.isArray(parsed?.careers)) {
-          setPayload({ careers: parsed.careers, activeCareerId: null });
+          setPayload({ careers: normalizeCareers(parsed.careers), activeCareerId: null });
           setView('hub');
         }
       } catch {
@@ -506,6 +604,7 @@ export function App() {
     if (!activeCareer) return [];
     const s = new Set<string>([activeCareer.startSeason]);
     activeCareer.matches.forEach((m) => s.add(m.season));
+    (activeCareer.trophies ?? []).forEach((t) => s.add(t.season));
     return Array.from(s);
   }, [activeCareer]);
 
@@ -518,6 +617,22 @@ export function App() {
       return okSeason && okQuery;
     });
   }, [activeCareer, seasonFilter, searchQuery]);
+
+  const trophies = useMemo(() => activeCareer?.trophies ?? [], [activeCareer]);
+
+  const trophyBreakdown = useMemo(() => {
+    const counts: Record<TrophyKind, number> = {
+      Liga: 0,
+      'Copa Nacional': 0,
+      Continental: 0,
+      Supercopa: 0,
+      Mundial: 0,
+    };
+    for (const t of trophies) {
+      counts[t.kind] = (counts[t.kind] ?? 0) + 1;
+    }
+    return counts;
+  }, [trophies]);
 
   const stats = useMemo(() => {
     const pj = filteredMatches.length;
@@ -601,6 +716,10 @@ export function App() {
                 <span>Historial</span>
                 <span style={{ fontSize: 11 }}>{activeCareer.matches.length}</span>
               </button>
+              <button type="button" className={`nexus-nav-item ${view === 'dashboard' && tab === 'trophies' ? 'active' : ''}`} onClick={() => { setView('dashboard'); setTab('trophies'); scrollToSection('nexus-trophies'); }}>
+                <span>Palmarés</span>
+                <span style={{ fontSize: 11 }}>{trophies.length}</span>
+              </button>
             </>
           )}
         </nav>
@@ -660,6 +779,7 @@ export function App() {
                 {filteredCareers.map((c) => {
                   const g = c.matches.reduce((a, m) => a + m.goals, 0);
                   const as = c.matches.reduce((a, m) => a + m.assists, 0);
+                  const tr = (c.trophies ?? []).length;
                   return (
                     <div key={c.id} className="nexus-card nexus-card-neon">
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
@@ -670,10 +790,11 @@ export function App() {
                       <div style={{ fontSize: 13, color: '#ff7a45', fontWeight: 600 }}>
                         {c.club}{c.league ? ` · ${c.league}` : ''}
                       </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 14, padding: 10, borderRadius: 12, background: 'rgba(0,0,0,0.35)', textAlign: 'center' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, marginTop: 14, padding: 10, borderRadius: 12, background: 'rgba(0,0,0,0.35)', textAlign: 'center' }}>
                         <div><div style={{ fontSize: 10, color: '#8f8fa3' }}>PJ</div><div style={{ fontWeight: 800 }}>{c.matches.length}</div></div>
                         <div><div style={{ fontSize: 10, color: '#8f8fa3' }}>GOL</div><div style={{ fontWeight: 800, color: '#ff4b52' }}>{g}</div></div>
                         <div><div style={{ fontSize: 10, color: '#8f8fa3' }}>ASI</div><div style={{ fontWeight: 800 }}>{as}</div></div>
+                        <div><div style={{ fontSize: 10, color: '#8f8fa3' }}>🏆</div><div style={{ fontWeight: 800, color: '#fbbf24' }}>{tr}</div></div>
                       </div>
                       <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
                         <button type="button" className="nexus-btn-primary" style={{ flex: 1 }} onClick={() => openCareer(c.id)}>Cargar carrera</button>
@@ -708,7 +829,7 @@ export function App() {
                 <div className="nexus-card" style={{ textAlign: 'center' }}>
                   <div style={{ fontSize: 11, color: '#9a9aa8', textTransform: 'uppercase' }}>Balance (V / E / D)</div>
                   <div style={{ fontSize: 22, fontWeight: 900, marginTop: 8 }}>{stats.v}V · {stats.e}E · {stats.d}D</div>
-                  <div style={{ fontSize: 12, color: '#ff7a45', marginTop: 4 }}>{stats.pj} partidos · {stats.winPct}% victorias</div>
+                  <div style={{ fontSize: 12, color: '#ff7a45', marginTop: 4 }}>{stats.pj} partidos · {stats.winPct}% victorias · {trophies.length} 🏆</div>
                 </div>
 
                 <div className="nexus-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -763,8 +884,17 @@ export function App() {
                 </div>
 
                 <div id="nexus-log" className="nexus-card nexus-card-neon">
-                  <div style={{ fontSize: 13, fontWeight: 800, color: '#ff5c62', marginBottom: 10 }}>Registrar partido rápido</div>
-                  <form onSubmit={handleAddMatch} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: '#ff5c62' }}>
+                      {editingMatchId ? 'Editando partido' : 'Registrar partido rápido'}
+                    </div>
+                    {editingMatchId && (
+                      <button type="button" className="nexus-btn-ghost" onClick={() => resetMatchForm(activeCareer.startSeason)}>
+                        Cancelar
+                      </button>
+                    )}
+                  </div>
+                  <form onSubmit={handleAddOrUpdateMatch} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                       <input type="date" className="nexus-input" value={date} onChange={(e) => setDate(e.target.value)} />
                       <select className="nexus-select" value={venue} onChange={(e) => setVenue(e.target.value as Venue)}>
@@ -804,7 +934,9 @@ export function App() {
                       <input type="number" min={0} className="nexus-input" value={redCards} onChange={(e) => setRedCards(Number(e.target.value))} />
                       <input type="number" step="0.1" min={1} max={10} className="nexus-input" value={rating} onChange={(e) => setRating(Number(e.target.value))} />
                     </div>
-                    <button type="submit" className="nexus-btn-primary" disabled={!opponent.trim()}>Guardar partido</button>
+                    <button type="submit" className="nexus-btn-primary" disabled={!opponent.trim()}>
+                      {editingMatchId ? 'Guardar cambios' : 'Guardar partido'}
+                    </button>
                   </form>
                 </div>
               </section>
@@ -833,7 +965,8 @@ export function App() {
                             </td>
                             <td>{m.goals} / {m.assists}</td>
                             <td style={{ fontWeight: 700 }}>{m.rating.toFixed(1)}</td>
-                            <td style={{ textAlign: 'right' }}>
+                            <td style={{ textAlign: 'right', display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+                              <button type="button" className="nexus-btn-ghost" onClick={() => handleStartEditMatch(m)}>Editar</button>
                               <button type="button" className="nexus-btn-ghost" onClick={() => handleDeleteMatch(m.id)}>Eliminar</button>
                             </td>
                           </tr>
@@ -841,6 +974,55 @@ export function App() {
                       })}
                     </tbody>
                   </table>
+                )}
+              </section>
+
+              <section id="nexus-trophies" className="nexus-card nexus-card-neon">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 900 }}>🏆 Palmarés y vitrina ({trophies.length})</div>
+                    <div style={{ fontSize: 11, color: '#9a9aa8', marginTop: 2 }}>
+                      Ligas: {trophyBreakdown.Liga} · Copas: {trophyBreakdown['Copa Nacional']} · Continentales: {trophyBreakdown.Continental} · Supercopas: {trophyBreakdown.Supercopa} · Mundiales: {trophyBreakdown.Mundial}
+                    </div>
+                  </div>
+                </div>
+
+                <form onSubmit={handleAddTrophy} style={{ display: 'grid', gridTemplateColumns: '0.8fr 1.2fr 0.9fr 1.2fr auto', gap: 8, marginBottom: 14 }}>
+                  <input className="nexus-input" placeholder="Temporada" value={trophySeason} onChange={(e) => setTrophySeason(e.target.value)} />
+                  <select className="nexus-select" value={trophyCompetition} onChange={(e) => setTrophyCompetition(e.target.value)}>
+                    {availableCompetitions.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                  <select className="nexus-select" value={trophyKind} onChange={(e) => setTrophyKind(e.target.value as TrophyKind)}>
+                    {TROPHY_KINDS.map((k) => (
+                      <option key={k} value={k}>{k}</option>
+                    ))}
+                  </select>
+                  <input className="nexus-input" placeholder="Nota (ej: Invicto, Penales)" value={trophyNote} onChange={(e) => setTrophyNote(e.target.value)} />
+                  <button type="submit" className="nexus-btn-primary">+ Título</button>
+                </form>
+
+                {trophies.length === 0 ? (
+                  <div style={{ color: '#8f8fa3', fontSize: 13, padding: 12 }}>Aún no has registrado títulos en esta carrera.</div>
+                ) : (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 10 }}>
+                    {trophies.map((t) => (
+                      <div key={t.id} style={{ padding: 12, borderRadius: 12, background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(251,191,36,0.28)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={{ fontSize: 11, fontWeight: 800, color: '#fbbf24' }}>🏆 {t.kind}</span>
+                          <span style={{ fontSize: 11, color: '#9a9aa8' }}>{t.season}</span>
+                        </div>
+                        <div style={{ fontSize: 14, fontWeight: 800 }}>{t.competition}</div>
+                        <div style={{ fontSize: 11, color: '#a1a1b2' }}>
+                          {t.club}{t.note ? ` · ${t.note}` : ''}
+                        </div>
+                        <button type="button" className="nexus-btn-ghost" style={{ marginTop: 6, alignSelf: 'flex-end', padding: '4px 8px', fontSize: 11 }} onClick={() => handleDeleteTrophy(t.id)}>
+                          Eliminar
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </section>
             </main>
